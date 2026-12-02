@@ -1,0 +1,13 @@
+.pio/
+.vscode/
+__pycache__/
+*.py[cod]
+reference/
+vendor/
+data/ir/Flipper-IRDB/
+data/portals/evilportals/
+*.bin
+*.elf
+compile_commands.json
+memory.md
+builds/
