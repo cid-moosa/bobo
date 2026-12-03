@@ -2,24 +2,22 @@
 
 **Target Hardware:** ESP32-S3-WROOM-1 N16R8 (Dual-core Xtensa LX7 @ 240 MHz, 16 MB QIO Flash, 8 MB Octal OPI PSRAM, Native USB OTG CDC)  
 **Target Toolchain:** PlatformIO (`pioarduino/platform-espressif32 @ 55.03.39`, Arduino-ESP32 `3.3.9`, ESP-IDF `5.5.4`) + Host `[env:native]` (Unity `2.6.1`, `g++ -std=gnu++17`)  
-**Scope:** Read-only reconnaissance of workspace repositories, vendored libraries, and data assets; compatibility audit against ESP32-S3 N16R8 and Arduino-ESP32 v3.x; and target architecture / Port-vs.-Rewrite plan for `./custom-firmware/`.
+**Scope:** Read-only reconnaissance of workspace repositories, vendored libraries, and data assets; compatibility audit against ESP32-S3 N16R8 and Arduino-ESP32 v3.x; and target architecture / Port-vs.-Rewrite plan for the root BOBO-S3 PlatformIO firmware.
 
 ---
 
 ## 1. Workspace Inventory
 
-### 1.1 Root Scaffolding
-The workspace root (`c:\Users\CIDMOOSA\Desktop\programing\esp32 s3 firmware project\`) contains empty structural directories alongside the read-only source trees:
+### 1.1 Repository Root & Local Reference Trees
+The repository root (`./`) hosts the BOBO-S3 PlatformIO project directly alongside local read-only vendor/reference trees (excluded from git tracking via `.gitignore`):
 
 | Path | Contents / State | Role |
 |---|---|---|
-| `include/` | Empty directory | Unused root header placeholder |
-| `lib/` | Empty directory | Unused root library placeholder |
-| `src/hal/` | Empty directory (`src/` contains only empty `hal/`) | Unused root HAL placeholder |
+| `./` (`platformio.ini`, `partitions.csv`, `include/`, `src/`, `test/`, `docs/`, `tools/`) | Production BOBO-S3 firmware, unit/E2E test suite, docs, and asset generators | Main BOBO-S3 PlatformIO workspace |
+| `fs/webui/` | `index.html` (`BOBO-S3` pure mirrored Web UI) | LittleFS `data_dir` packed at `/webui/` |
 | `reference/` | 14 read-only upstream & local reference repositories | Architecture, driver, and feature reference corpus |
 | `vendor/` | 14 read-only vendored libraries + `vendor/LOCK.txt` | Pinned dependency corpus (curated subset used in `lib_deps`) |
 | `data/` | `data/ir/Flipper-IRDB/` and `data/portals/evilportals/` | Static IR signal definitions and captive portal HTML templates |
-| `custom-firmware/` | Target production firmware workspace (`ANALYSIS_REPORT.md`, `platformio.ini`, `partitions.csv`, `include/`, `src/`, `test/`) | Clean BOBO-S3 PlatformIO project |
 
 ### 1.2 Reference Repositories (`reference/` — 14 Repositories)
 All 14 repositories in `reference/` are kept as read-only sources.
@@ -42,23 +40,23 @@ All 14 repositories in `reference/` are kept as read-only sources.
 | 14 | `snorty-esp32` | `local` | PlatformIO (`platformio.ini`) | ESP32 | Snorty Pig pixel-art mascot, FSPL RSSI distance estimator, and AP security posture display (third-party credential guessing & Telegram exfil excluded) |
 
 ### 1.3 Vendored Libraries (`vendor/` — 14 Directories + `LOCK.txt`)
-All 14 folders in `vendor/` match their pinned commit SHA-1 hashes in `vendor/LOCK.txt` and have clean `git status`. Because `vendor/` contains conflicting dependencies and non-library app trees, **global `lib_extra_dirs = ../vendor` MUST NOT be used**; instead, `platformio.ini` pins individual clean `file://../vendor/<name>` entries plus PlatformIO Registry packages.
+All 14 folders in `vendor/` match their pinned commit SHA-1 hashes in `vendor/LOCK.txt` and have clean `git status`. Because `vendor/` contains conflicting dependencies and non-library app trees, **global `lib_extra_dirs = vendor` MUST NOT be used**; instead, `platformio.ini` pins individual clean `file://vendor/<name>` entries plus PlatformIO Registry packages.
 
-| # | `vendor/` Folder | `LOCK.txt` SHA (Prefix) | Manifest(s) | Version & Key Dependencies | Verdict for Sentinel-S3 |
+| # | `vendor/` Folder | `LOCK.txt` SHA (Prefix) | Manifest(s) | Version & Key Dependencies | Verdict for BOBO-S3 |
 |---|---|---|---|---|---|
 | 1 | `Adafruit_TinyUSB_Arduino` | `f88ae55` | `library.json`, `library.properties` | `3.8.1`; depends on `Adafruit SPIFlash`, `MIDI Library`, `SdFat - Adafruit Fork` | **EXCLUDE** — pulls `SdFat - Adafruit Fork` (collides with `SdFat 2.3.1`). Use built-in Arduino-ESP32 `3.3.9` `USB` (`USBHIDKeyboard.h`, `USBMSC.h`). |
-| 2 | `AsyncTCP` | `3afa37b` | `library.json`, `library.properties` | `3.3.2` (`mathieucarbou/AsyncTCP`) | **USE** (`file://../vendor/AsyncTCP`). |
-| 3 | `Button2` | `2f8ba6a` | `library.json`, `library.properties` | `2.7.0` (`LennartHennigs/Button2`) | **USE** (`file://../vendor/Button2`). |
-| 4 | `ESP32Encoder` | `92532f2` | `library.json`, `library.properties` | `0.11.8` (`library.json`) / `5.0.0` (`library.properties`); supports `-DESP32ENCODER_USE_NEW_PCNT` | **USE** (`file://../vendor/ESP32Encoder`) with `-DESP32ENCODER_USE_NEW_PCNT`. |
-| 5 | `ESPAsyncWebServer` | `feb92de` | `library.json`, `library.properties` | `3.6.0` (`mathieucarbou/ESPAsyncWebServer`); depends on `mathieucarbou/AsyncTCP@^3.3.2` | **USE** (`file://../vendor/ESPAsyncWebServer`). |
+| 2 | `AsyncTCP` | `3afa37b` | `library.json`, `library.properties` | `3.3.2` (`mathieucarbou/AsyncTCP`) | **USE** (`file://vendor/AsyncTCP`). |
+| 3 | `Button2` | `2f8ba6a` | `library.json`, `library.properties` | `2.7.0` (`LennartHennigs/Button2`) | **USE** (`file://vendor/Button2`). |
+| 4 | `ESP32Encoder` | `92532f2` | `library.json`, `library.properties` | `0.11.8` (`library.json`) / `5.0.0` (`library.properties`); supports `-DESP32ENCODER_USE_NEW_PCNT` | **USE** (`file://vendor/ESP32Encoder`) with `-DESP32ENCODER_USE_NEW_PCNT`. |
+| 5 | `ESPAsyncWebServer` | `feb92de` | `library.json`, `library.properties` | `3.6.0` (`mathieucarbou/ESPAsyncWebServer`); depends on `mathieucarbou/AsyncTCP@^3.3.2` | **USE** (`file://vendor/ESPAsyncWebServer`). |
 | 6 | `EvilAppleJuice-ESP32` | `347053d` | None (app `platformio.ini` + `src/main.cpp`) | App sketch using Bluedroid `<BLEDevice.h>`, GPIO `12/13`, `BOOT_BUTTON_PIN 9` | **EXCLUDE** from `lib_deps` — extract static BLE Continuity payload tables into `BleModule` on NimBLE 3.x. |
 | 7 | `EvilPortal` | `1a406cb` | `library.json` | `1.12` (`CapibaraZero/EvilPortal`); depends on `esphome/ESPAsyncWebServer-esphome: ^3.1.0`; blocking `for(;;)` | **EXCLUDE** — conflicts with `ESPAsyncWebServer 3.6.0` and blocks caller thread. Rewrite `PortalModule` on `ESPAsyncWebServer` + `DNSServer`. |
-| 8 | `HijelHID_BLEKeyboard` | `920dab5` | `library.properties` | `0.6.0`; requires `NimBLE-Arduino >= 2.3.8` & `ESP32 Arduino Core >= 3.3.7` | **USE** (`file://../vendor/HijelHID_BLEKeyboard`). |
-| 9 | `IRremoteESP8266` | `1e2f0f3` | `library.json`, `library.properties` | `2.9.0`; contains `ESP_ARDUINO_VERSION >= 3.0.0` RMT v3 guards | **USE** (`file://../vendor/IRremoteESP8266`). |
-| 10 | `NimBLE-Arduino` | `084b1c3` | `library.properties` | `3.0.0-dev`; `NimBLEScanCallbacks` API, `nimble_port.h` present | **USE** (`file://../vendor/NimBLE-Arduino`). |
+| 8 | `HijelHID_BLEKeyboard` | `920dab5` | `library.properties` | `0.6.0`; requires `NimBLE-Arduino >= 2.3.8` & `ESP32 Arduino Core >= 3.3.7` | **USE** (`file://vendor/HijelHID_BLEKeyboard`). |
+| 9 | `IRremoteESP8266` | `1e2f0f3` | `library.json`, `library.properties` | `2.9.0`; contains `ESP_ARDUINO_VERSION >= 3.0.0` RMT v3 guards | **USE** (`file://vendor/IRremoteESP8266`). |
+| 10 | `NimBLE-Arduino` | `084b1c3` | `library.properties` | `3.0.0-dev`; `NimBLEScanCallbacks` API, `nimble_port.h` present | **USE** (`file://vendor/NimBLE-Arduino`). |
 | 11 | `PN532` | `8b05896` | None (split Elechouse subdirs) | `PN532_SPI.cpp` clobbers global SPI (`begin()`, `LSBFIRST`) and calls `delay(1)` | **EXCLUDE** from `lib_deps` — implement clean, mutex-guarded `Wire` / `SPISettings` `Pn532Driver`. |
-| 12 | `RF24` | `5ab6301` | `library.json`, `library.properties` | `1.6.2` (`nRF24/RF24`) | **USE** (`file://../vendor/RF24`). |
-| 13 | `SdFat` | `cda0573` | `library.properties` | `2.3.1` (`greiman/SdFat`) | **USE** (`file://../vendor/SdFat`). |
+| 12 | `RF24` | `5ab6301` | `library.json`, `library.properties` | `1.6.2` (`nRF24/RF24`) | **USE** (`file://vendor/RF24`). |
+| 13 | `SdFat` | `cda0573` | `library.properties` | `2.3.1` (`greiman/SdFat`) | **USE** (`file://vendor/SdFat`). |
 | 14 | `U8g2` | `8d8be18` | None in repo root (raw upstream tree) | Raw `olikraus/u8g2` source lacking `library.json`/`library.properties` | **EXCLUDE** `vendor/U8g2` path — pin `olikraus/U8g2 @ 2.36.18` from PlatformIO Registry. |
 
 **Registry-Pinned Additions (verified via `pio pkg search`):**
@@ -81,7 +79,7 @@ Both asset repositories in `data/` have clean `git status`:
 
 - **Unified Firmware Name:** **BOBO-S3**
 - **Target Board:** **ESP32-S3-WROOM-1 N16R8** (Dual-core Xtensa LX7 @ 240 MHz, 16 MB QIO SPI Flash, 8 MB Octal OPI PSRAM, memory mode `qio_opi`, Native USB OTG CDC with `-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`).
-- **Inferred Main Goal:** Consolidate the multi-protocol wireless, RF, optical, NFC, USB HID, and location-logging capabilities observed across the 14 reference repositories into a single, modular, production-grade ESP32-S3 N16R8 diagnostics firmware in `./custom-firmware/`. Specifically, BOBO-S3 resolves the hardware fragmentation, pin-collision hazards, blocking loops, and Arduino-ESP32 v3.x incompatibilities in the reference corpus by introducing:
+- **Inferred Main Goal:** Consolidate the multi-protocol wireless, RF, optical, NFC, USB HID, and location-logging capabilities observed across the 14 reference repositories into a single, modular, production-grade ESP32-S3 N16R8 diagnostics firmware at the repository root. Specifically, BOBO-S3 resolves the hardware fragmentation, pin-collision hazards, blocking loops, and Arduino-ESP32 v3.x incompatibilities in the reference corpus by introducing:
   1. **Compile-time and runtime N16R8 GPIO guardrails** (`PinGuardrails` + `ConfigManager` persisted in NVS and LittleFS).
   2. **Mutex-arbitrated, dual-SPI + I2C bus isolation** (`BusManager` separating high-speed Display/SD on `SPI2/FSPI` from RF transceivers on `SPI3/HSPI`, plus non-blocking 9-clock I2C bus recovery).
   3. **Explicit PSRAM buffer discipline** (`PsramAllocator` with `psramFound()` verification and internal DRAM fallback).
@@ -153,7 +151,7 @@ All 26 default active GPIOs reside in valid ESP32-S3 GPIO banks (`0–18`, `21`,
 Every conflict below was directly verified against the workspace reference sources and the cached `pioarduino/platform-espressif32 @ 55.03.39` (`framework-arduinoespressif32 @ 3.3.9`, ESP-IDF `5.5.4`) SDK headers.
 
 ### 4.1 Deprecated Arduino-ESP32 v2.x / ESP-IDF v4.x APIs
-| Conflict | Reference Citation(s) | Impact on Arduino-ESP32 `3.3.9` | Sentinel-S3 Resolution |
+| Conflict | Reference Citation(s) | Impact on Arduino-ESP32 `3.3.9` | BOBO-S3 Resolution |
 |---|---|---|---|
 | `ledcSetup()` / `ledcAttachPin()` | `reference/ESP32-DIV/ESP32-DIV/ESP32-DIV.ino:4520-4521`, `reference/ESP32-DIV/ESP32-DIV/subghz.cpp:588` | Removed in Arduino-ESP32 v3.x (replaced by `ledcAttach(pin, freq, res)` and `ledcWrite(pin, duty)`). | Use v3.x pin-centric `ledcAttach()` / `ledcWrite()` or `LovyanGFX` PWM backlight. |
 | `esp_event_loop.h` & `system_event_t` | `reference/ESP32-DIV/ESP32-DIV/config.h:26`, `wifi.cpp:508`; `reference/ESP32-WiFi-Hash-Monster/ESP32-WiFi-Hash-Monster/ESP32-WiFi-Hash-Monster.ino:55,60` | Legacy ESP-IDF v3/v4 event types removed in IDF 5.x / Core 3.x. | Replace with `esp_event.h` and `WiFi.onEvent(arduino_event_id_t)` callbacks. |
@@ -209,7 +207,7 @@ Every conflict below was directly verified against the workspace reference sourc
 ## 5. Port vs. Rewrite Plan & Target Architecture
 
 ### 5.1 Per-Module Port vs. Rewrite Matrix
-Every component in `./custom-firmware/` uses clean C++17 interfaces (`IModule`, `BusLock`, `PinGuardrails`) with zero blind copy-pasting of legacy `.ino` sketches.
+Every component in the root BOBO-S3 firmware tree uses clean C++17 interfaces (`IModule`, `BusLock`, `PinGuardrails`) with zero blind copy-pasting of legacy `.ino` sketches.
 
 | Layer / Component | Decision | Reference Origin(s) | Architectural Rationale & Changes |
 |---|---|---|---|

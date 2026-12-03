@@ -6,7 +6,7 @@
 #include "ui/mascot_assets.h"
 
 /**
- * Non-blocking millis()-driven state machine for Senti (64x48 1-bit Cyber-Owl).
+ * Non-blocking millis()-driven state machine for BOBO (64x48 1-bit Cyber-Owl).
  *
  * Complies with animation-esp32 standards:
  *  - Zero delay() calls

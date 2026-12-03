@@ -1,17 +1,147 @@
-# Sentinel-S3 (`ESP32-S3-WROOM-1 N16R8`)
+# BOBO-S3 Firmware (`ESP32-S3-WROOM-1 N16R8`)
 
-Production-grade modular multi-protocol firmware (Wi-Fi, BLE 5.0, Captive Portal, Sub-GHz CC1101, 2.4 GHz nRF24L01+, Infrared, NFC PN532, Native USB BadUSB HID, NMEA GPS) featuring **KY-040 single-knob navigation**, **Flipper + Bruce Web Control Deck**, and **Senti** (106-frame 1-bit Cyber-Owl mascot animations).
+**BOBO-S3** is a modular multi-protocol wireless, RF, infrared, NFC, USB BadUSB, and GPS diagnostics firmware purpose-built from the ground up for the **ESP32-S3-WROOM-1 N16R8** (`16 MB QIO Flash`, `8 MB Octal OPI PSRAM`, Native USB OTG CDC).
 
-![Sentinel-S3 Hardware Wiring Diagram](custom-firmware/docs/sentinel_s3_wiring_diagram.png)
+---
 
-## Quick Links
-- **Firmware Source & Pinout Docs:** [`custom-firmware/README.md`](custom-firmware/README.md)
-- **Engineering Analysis:** [`custom-firmware/ANALYSIS_REPORT.md`](custom-firmware/ANALYSIS_REPORT.md)
-- **Mascot Scenario Specs:** [`custom-firmware/MASCOT_SCENARIOS.md`](custom-firmware/MASCOT_SCENARIOS.md)
-- **Prebuilt Flashable Binaries:** Download from the GitHub [**Releases (`v0.1.0`)**](https://github.com/cid-moosa/sentinel-s3/releases/tag/v0.1.0) page (`...-factory-20261202.bin` @ `0x0`, `...-littlefs-20261202.bin` @ `0x910000`).
+## 1. Architecture Summary
 
-## KY-040 Minimum Hardware Quick Start
-- **`+` → `3V3`** *(never `5V`)*, **`GND` → `GND`**, **`CLK` → `GPIO 15`**, **`DT` → `GPIO 21`**, **`SW` → `GPIO 0`** *(release knob at power-on/reset)*.
-- **Controls:** Rotate **CW/CCW** = Down/Up · **Click** = Select/Save · **Double-Click or Hold (`>= 0.65 s`)** = Back/Home.
+BOBO-S3 follows a layered C++17 architecture with FreeRTOS dual-core task isolation, mutex-protected peripheral buses, and strict compile-time/runtime hardware guardrails:
 
-![Senti Animations Preview](custom-firmware/docs/senti_animations.gif)
+- **Core 1 (`APP_CPU`) — Hardware HAL, Modules & Local UI (`src/main.cpp`):**
+  - Runs `ConfigManager` (NVS namespace `bobo_cfg` with `<=15`-char keys + LittleFS `/config.json`), `BusManager` (FreeRTOS mutexes + non-blocking 9-clock I2C0 recovery), `PsramAllocator` (`psramFound()` + `MALLOC_CAP_SPIRAM` with DRAM fallback), `BootDiagnostics`, and `ModuleRegistry`.
+  - Hosts all 10 hardware drivers (`StorageDriver`, `DisplayDriver`, `InputDriver`, `LedDriver`, `Rf24Driver`, `Cc1101Driver`, `Pn532Driver`, `IrDriver`, `GpsDriver`, `UsbHidDriver`) and 9 protocol modules (`wifi`, `portal`, `ble`, `nrf24`, `subghz`, `ir`, `nfc`, `usbhid`, `gps`).
+  - Drives `DisplayMenu` (OLED `U8g2` / SPI TFT `LovyanGFX`), `MascotAnimator` (BOBO 64×48 Cyber-Owl & Snorty Pig), and non-blocking `SerialCli` over Native USB CDC (`HWCDCSerial`).
+- **Core 0 (`PRO_CPU`) — Network & Async Web UI (`WebUiServer`):**
+  - Runs `ESPAsyncWebServer` + `AsyncWebSocket("/ws")` + `AsyncTCP` (`CONFIG_ASYNC_TCP_RUNNING_CORE=0`), synchronized across cores via `WebUiLifecycle` and a shared FreeRTOS state mutex.
+- **Dynamic Capability Exposure:**
+  - `ModuleRegistry::getVisibleModules()` surfaces **only** modules that are both hardware-connected (`isConnected()`) and enabled (`isEnabled()`), dynamically populating `DisplayMenu`, `SerialCli`, and `WebUiServer`.
+
+---
+
+## 2. ESP32-S3-WROOM-1 N16R8 Pinout & Guardrails
+
+![BOBO-S3 Hardware Wiring Diagram](docs/bobo_s3_wiring_diagram.png)
+
+> **Prebuilt Binaries:** See [**Releases (`v0.1.0`)**](https://github.com/cid-moosa/bobo/releases/tag/v0.1.0) · **Architecture:** [`ANALYSIS_REPORT.md`](ANALYSIS_REPORT.md) · **Mascot Specs:** [`MASCOT_SCENARIOS.md`](MASCOT_SCENARIOS.md) · **KY-040 Quick Start:** `+ -> 3V3` *(never 5V)*, `GND -> GND`, `CLK -> GPIO 15`, `DT -> GPIO 21`, `SW -> GPIO 0` *(release at boot)*.
+
+Every active GPIO in [`include/pins.h`](include/pins.h) (26 active GPIOs + 7 optional unassigned `-1` signals) obeys ESP32-S3-WROOM-1 N16R8 `qio_opi` hardware guardrails enforced by `PinGuardrails`:
+
+| Signal | GPIO | Bus / Peripheral | Role | Notes |
+|---|---|---|---|---|
+| `SPI2_MOSI` | `11` | `SPI2 (FSPI)` | `SPI_MOSI` | High-speed display & microSD bus |
+| `SPI2_SCK` | `12` | `SPI2 (FSPI)` | `SPI_SCK` | High-speed display & microSD clock |
+| `SPI2_MISO` | `13` | `SPI2 (FSPI)` | `SPI_MISO` | High-speed display & microSD MISO |
+| `TFT_CS` | `-1` | `SPI2 (FSPI)` | `OUTPUT_CS` | Optional SPI TFT CS (set `pin set tftCs 10` when wiring ST7789; I2C OLED auto-detects on `8/9`) |
+| `TFT_DC` | `7` | `SPI2` / TFT | `OUTPUT_SIGNAL` | SPI TFT Data/Command |
+| `TFT_RST` | `6` | `SPI2` / TFT | `OUTPUT_SIGNAL` | SPI TFT hardware reset |
+| `TFT_BL` | `38` | `LEDC` PWM | `OUTPUT_PWM` | SPI TFT backlight PWM |
+| `SD_CS` | `4` | `SPI2 (FSPI)` | `OUTPUT_CS` | MicroSD (`SdFat`) chip select |
+| `TOUCH_CS` | `-1` | `SPI2 (FSPI)` | `OUTPUT_CS` | Optional SPI touch CS (unassigned by default) |
+| `SPI3_MISO` | `39` | `SPI3 (HSPI)` | `SPI_MISO` | Isolated RF bus MISO |
+| `SPI3_SCK` | `40` | `SPI3 (HSPI)` | `SPI_SCK` | Isolated RF bus SCK |
+| `SPI3_MOSI` | `41` | `SPI3 (HSPI)` | `SPI_MOSI` | Isolated RF bus MOSI |
+| `CC1101_CS` | `42` | `SPI3 (HSPI)` | `OUTPUT_CS` | CC1101 Sub-GHz CS (`RadioLib`) |
+| `CC1101_GDO0` | `14` | CC1101 | `INPUT_IRQ` | Sub-GHz TX/RX sync IRQ |
+| `CC1101_GDO2` | `-1` | CC1101 | `INPUT_IRQ` | Optional CC1101 GDO2 IRQ (unassigned by default) |
+| `NRF24_CSN` | `47` | `SPI3 (HSPI)` | `OUTPUT_CS` | nRF24L01+ chip select (`RF24`) |
+| `NRF24_CE` | `16` | nRF24L01+ | `OUTPUT_SIGNAL` | nRF24L01+ chip enable (LOW pre-init) |
+| `I2C0_SDA` | `8` | `I2C0 (Wire)` | `I2C_SDA` | OLED (`0x3C`/`0x3D`) + PN532 (`0x24`) |
+| `I2C0_SCL` | `9` | `I2C0 (Wire)` | `I2C_SCL` | Supports non-blocking 9-clock recovery |
+| `GPS_TX` | `17` | `UART1 (Serial1)` | `UART_TX` | ESP32-S3 TX → GPS RX |
+| `GPS_RX` | `18` | `UART1 (Serial1)` | `UART_RX` | ESP32-S3 RX ← GPS TX |
+| `IR_RX` | `1` | `RMT` | `RMT_RX` | 38 kHz IR demodulator input |
+| `IR_TX` | `2` | `RMT` | `RMT_TX` | IR LED carrier output |
+| `RGB_LED` | `48` | `RMT` (`FastLED`) | `OUTPUT_LED` | Onboard DevKitC-1 WS2812 RGB LED |
+| `BAT_ADC` | `5` | `ADC1_CH4` | `ADC1` | Battery divider sense (Wi-Fi safe ADC1) |
+| `BTN_SEL` | `0` | Input (`Button2`) | `INPUT_BUTTON` | KY-040 `SW` + `BOOT` pin (post-boot active-LOW input; single=SELECT, 2x/hold=BACK) |
+| `BTN_UP` / `BTN_DOWN` | `-1` | Input (`Button2`) | `INPUT_BUTTON` | Optional discrete directional buttons (unassigned by default) |
+| `ENC_A` / `ENC_B` | `15` / `21` | `PCNT` (`ESP32Encoder`) | `INPUT_BUTTON` | KY-040 rotary encoder `CLK` (`15`) & `DT` (`21`) for full 1-knob navigation |
+| `NFC_SPI_CS` / `IRQ` / `RST` | `-1` | `SPI` / IRQ | Optional NFC | Optional PN532 SPI fallback pins |
+
+### Blocked / Reserved N16R8 GPIOs (`PinGuardrails`)
+- **GPIO `26–32`**: Internal Quad SPI Flash (never assign)
+- **GPIO `35–37`**: Internal Octal OPI PSRAM (never assign)
+- **GPIO `33–34`**: PSRAM-adjacent pins blocked on N16R8
+- **GPIO `22–25`**: Non-bonded / non-existent on ESP32-S3
+- **GPIO `19–20`**: Reserved for Native USB OTG `D-`/`D+` (`ARDUINO_USB_MODE=1`)
+- **GPIO `3, 45, 46`**: Sensitive strapping pins (`VDD_SPI` / boot mode / JTAG)
+- **GPIO `0`**: Permitted **only** for `INPUT_BUTTON` (`BTN_SEL` / KY-040 `SW`), never outputs or bus signals
+
+### KY-040 Single-Knob Navigation (`CLK = GPIO 15`, `DT = GPIO 21`, `SW = GPIO 0`, `+ = 3.3V`)
+No extra directional buttons are required — the KY-040 rotary encoder handles every menu and setting:
+- **Rotate CW / CCW:** Move Down / Up through menus, BOBO scenarios, modules, or GPIO numbers (`-1..48`)
+- **Single Click (`SW`):** Select / Open / Trigger action / Toggle module / Save pin
+- **Double Click (`SW`) or Hold (`SW` ≥ `0.65 s`):** Go **Back** / Return Home
+
+---
+
+## 3. Configurable Settings & Web UI Lifecycle Rules (R5)
+
+Runtime settings are persisted in both NVS (`bobo_cfg`) and LittleFS (`/config.json`) via `ConfigManager` and can be modified from the Display Menu, Serial CLI (`pin set`, `mod enable`, `save`), or Web UI (`/api/pins`, `/api/module/toggle`):
+- **Pin assignments** (`PinConfig`, 33 signals validated by `PinGuardrails`)
+- **Module enable flags** (`wifi`, `portal`, `ble`, `nrf24`, `subghz`, `ir`, `nfc`, `usbhid`, `gps`, `webui`, `display`)
+- **Power & UI settings** (`displayBrightness` `10..255` with automatic dimming when sleeping, `rgbLedEnabled` GPIO `48` toggle, and `sleepTimeoutSec`)
+- **Compile-time guards** in [`include/config.h`](include/config.h) (`ENABLE_MODULE_*`)
+- **`i2cFreqHz`** (`100000` Hz default, configurable `10 kHz–1 MHz`) and **`webUiIdleOffMs`** (`60000` ms default)
+
+### Strict Web UI Lifecycle Governance
+1. **Display Connected → Auto-OFF at Boot:** When `DisplayDriver::isConnected() == true`, the Web UI boots **OFF** (`WebUiLifecycle::isActive() == false`).
+2. **Display Menu Activation:** When a display is connected, the Web UI can be enabled **only** from the **Display Menu** (`WebUiTriggerSource::FROM_DISPLAY_MENU`); Serial CLI and automatic system triggers are rejected.
+3. **Headless Serial CLI Activation:** When no display is connected (`DisplayDriver::isConnected() == false`), the Web UI boots OFF and can be toggled ON/OFF **only** via the **Serial CLI** (`webui on` / `webui off`, `WebUiTriggerSource::FROM_SERIAL_CLI`).
+4. **0 Clients Auto-OFF:** `WebUiServer` tracks active WebSocket `/ws` clients and recent HTTP sessions via `WebUiLifecycle::onClientCountChanged()` and `tick(nowMs)`. When active clients drop to `0` (or remain at `0` past the idle timeout), the Web UI automatically stops (`auto-OFF`), closes sockets, and shuts down the SoftAP (`BOBO-S3` / `bobo1234`) if started by the Web UI.
+
+### Pure Device Mirror Web UI (`fs/webui/index.html` + `PROGMEM` Fallback)
+When active (via Display Menu or headless Serial CLI), `WebUiServer` serves a lightweight, zero-clutter **pure mirrored device screen** (`BOBO Cyan`, `Flipper Orange #ff8200`, and `Bruce Green #02de02` OLED tint selector dots):
+- **Live 2:1 Mirrored OLED:** Renders BOBO's exact `64×48` 1-bit XBM animations via direct `frameHex` frames pushed over `/ws`, `/api/screen`, and `/api/nav`, paired with per-scenario `/api/mascot/scenario?name=` caching for crisp animation playback over SoftAP. Shows full-screen animations on `HOME` and exact synchronized menu lines (`DisplayScreenSnapshot`) when navigating tools and Settings (`Brightness`, `RGB LED`, `Sleep Timer`, `Modules`, `Pins`).
+- **Mirrored Physical Controls:** Provides direct `UP`, `OK`, `DOWN`, `< BACK`, and `LONG PRESS` buttons (plus keyboard arrows / `Enter` / `Esc`) driving `DisplayMenu::injectEvent()` via `POST /api/nav`.
+
+---
+
+## 4. Build, Flash & Verification Commands
+
+### Build Firmware (`esp32s3_n16r8`) & Run Host Tests (`native`)
+```bash
+# Run host unit & integration tests (Unity on C++17)
+pio test -e native -v
+
+# Build ESP32-S3-WROOM-1 N16R8 firmware
+pio run -e esp32s3_n16r8
+
+# Run unified 4-tier verification suite
+python test/e2e_verify.py
+```
+
+### Flash Firmware & LittleFS Web UI Assets
+```bash
+# Flash firmware binary to ESP32-S3 N16R8
+pio run -e esp32s3_n16r8 -t upload
+
+# Upload LittleFS filesystem image (serves /webui/index.html; falls back to PROGMEM if omitted)
+pio run -e esp32s3_n16r8 -t uploadfs
+
+# Open Serial Monitor (115200 baud, Native USB CDC)
+pio device monitor -e esp32s3_n16r8
+```
+
+### First-Boot Serial Monitor Verification Checklist
+1. Verify `BootDiagnostics` banner prints `ESP32-S3`, `240 MHz`, `Flash: 16 MB`, `PSRAM: .../8192 KB free`, and `SPI2=OK SPI3=OK I2C0=OK`.
+2. Run `status` and `modules` in Serial CLI (`bobo>` prompt) to confirm connected vs. absent peripherals degrade gracefully without panics or `while (!Serial)` deadlocks.
+3. On a headless board (no OLED/TFT), run `webui on`, connect to SoftAP `BOBO-S3` (`bobo1234`, `http://192.168.4.1/`), verify Web UI loads, then close the browser tab and confirm auto-OFF triggers when 0 clients remain.
+4. If a display is attached, confirm `webui on` in Serial CLI is **rejected**, and verify toggling Web UI from `Menu -> Web UI` succeeds.
+5. Run `pin set sdCs 35` and verify `PinGuardrails` rejects internal OPI PSRAM GPIO `35` without corrupting saved configuration.
+
+---
+
+## 5. BOBO Mascot & Custom Character Pipeline
+
+![BOBO Cyber-Owl Animations](docs/bobo_animations.gif)
+
+**BOBO** (the Cyber-Owl) & **Snorty Pig** render as crisp **64×48 1-bit U8g2 XBM (`PROGMEM`)** pixel art across **28 scenarios / 282 frames**, driven by a non-blocking `millis()` `MascotAnimator` state machine. See [`MASCOT_SCENARIOS.md`](MASCOT_SCENARIOS.md) for the complete scenario matrix, FPS, and triggers, and [`docs/bobo_storyboard.png`](docs/bobo_storyboard.png) for the full frame strip.
+
+To convert your own MP4/GIF/PNG animations into custom 64×48 `PROGMEM` XBM header arrays, use [`tools/video_to_mascot.py`](tools/video_to_mascot.py):
+```bash
+python tools/video_to_mascot.py my_clip.mp4 \
+  --scenario CUSTOM_OWL --fps 8 --max-frames 8 --auto-invert \
+  -o include/ui/custom_mascot.h
+```

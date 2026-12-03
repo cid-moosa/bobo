@@ -7,9 +7,9 @@ Covers Tiers 1-4 across E1, E2, E6, E7, pairwise cross-feature checks (Tier 3),
 and PlatformIO native/firmware build & threshold orchestration (Tier 4).
 
 Usage:
-    python custom-firmware/test/e2e_verify.py
-    python custom-firmware/test/e2e_verify.py --tiers 1,2,3,4 --skip-pio
-    python custom-firmware/test/e2e_verify.py --tiers 1,2 -v
+    python test/e2e_verify.py
+    python test/e2e_verify.py --tiers 1,2,3,4 --skip-pio
+    python test/e2e_verify.py --tiers 1,2 -v
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import unittest
 from typing import Dict, List, Optional, Set, Tuple
 
 CUSTOM_FW_DIR = pathlib.Path(__file__).resolve().parent.parent
-WORKSPACE_ROOT = CUSTOM_FW_DIR.parent
+WORKSPACE_ROOT = CUSTOM_FW_DIR
 
 SKIP_PIO: bool = False
 
@@ -709,12 +709,13 @@ class Tier1WorkspaceDocTests(BaseE2ETest):
         self._assert_repos_clean(WORKSPACE_ROOT / "vendor", "vendor")
         self._assert_repos_clean(WORKSPACE_ROOT / "data", "data")
 
-    def test_e7_t1_root_scaffolding_untouched(self) -> None:
-        for rel in ("include", "lib", "src"):
-            p = WORKSPACE_ROOT / rel
-            if p.exists():
-                files = [f for f in p.rglob("*") if f.is_file()]
-                self.assertEqual(files, [], f"Root scaffolding directory '{rel}/' must remain empty: {files}")
+    def test_e7_t1_root_project_layout_clean(self) -> None:
+        self.assertFalse(
+            (WORKSPACE_ROOT / "custom-firmware").exists(),
+            "Legacy custom-firmware/ wrapper directory must be removed",
+        )
+        for rel in ("platformio.ini", "partitions.csv", "README.md", "fs/webui/index.html"):
+            self.require_file(WORKSPACE_ROOT / rel, rel)
 
     def test_e7_t1_analysis_report_required_sections(self) -> None:
         doc = self.require_file(CUSTOM_FW_DIR / "ANALYSIS_REPORT.md", "ANALYSIS_REPORT.md")
@@ -881,7 +882,7 @@ class Tier2CodeDisciplineTests(BaseE2ETest):
 
     def test_e6_t2_zero_stubs_todos_placeholders(self) -> None:
         files = self.list_custom_source_files()
-        self.assertGreater(len(files), 0, "No source/header files found under custom-firmware/include or src")
+        self.assertGreater(len(files), 0, "No source/header files found under include/ or src/")
         bad_re = re.compile(r"\b(TODO|FIXME|XXX|STUB|PLACEHOLDER)\b|not\s+implemented", re.IGNORECASE)
         hits: List[str] = []
         for p in files:
@@ -893,7 +894,7 @@ class Tier2CodeDisciplineTests(BaseE2ETest):
 
     def test_e6_t2_no_blocking_delay_or_unbounded_loops(self) -> None:
         files = [p for p in self.list_custom_source_files() if p.suffix.lower() in (".c", ".cpp")]
-        self.assertGreater(len(files), 0, "No C/C++ implementation files found under custom-firmware/src")
+        self.assertGreater(len(files), 0, "No C/C++ implementation files found under src/")
         long_delay_re = re.compile(r"\bdelay\s*\(\s*(\d{2,})\s*\)")
         update_fn_re = re.compile(r"::\s*update\s*\([^)]*\)\s*\{")
         inf_loop_re = re.compile(r"\b(?:for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(?:true|1)\s*\))")
@@ -933,7 +934,7 @@ class Tier2CodeDisciplineTests(BaseE2ETest):
 
     def test_e6_t2_no_deprecated_v2_or_classic_bt(self) -> None:
         files = self.list_custom_source_files()
-        self.assertGreater(len(files), 0, "No C/C++ files found under custom-firmware/include or src")
+        self.assertGreater(len(files), 0, "No C/C++ files found under include/ or src/")
         banned_re = re.compile(
             r"\b(BluetoothSerial|esp_bt_gap|esp_spp|ledcSetup|ledcAttachPin|system_event_t|SPIFFS\.begin)\b"
         )
@@ -1035,15 +1036,15 @@ class Tier2DocIntegrityTests(BaseE2ETest):
 
     def test_e7_t2_no_stray_binaries_or_hardcoded_secrets(self) -> None:
         if CUSTOM_FW_DIR.is_dir():
-            stray_bins = [
-                p.relative_to(CUSTOM_FW_DIR).as_posix()
-                for p in CUSTOM_FW_DIR.rglob("*")
-                if p.is_file()
-                and p.suffix.lower() in (".bin", ".elf")
-                and ".pio" not in p.parts
-                and "builds" not in p.parts
-            ]
-            self.assertEqual(stray_bins, [], f"Stray compiled binaries in custom-firmware/: {stray_bins}")
+            excluded_dirs = {".git", ".pio", "builds", "reference", "vendor", "data"}
+            stray_bins: List[str] = []
+            for walk_root, dirs, filenames in os.walk(CUSTOM_FW_DIR):
+                dirs[:] = [d for d in dirs if d not in excluded_dirs]
+                for fname in filenames:
+                    if pathlib.Path(fname).suffix.lower() in (".bin", ".elf"):
+                        p = pathlib.Path(walk_root) / fname
+                        stray_bins.append(p.relative_to(CUSTOM_FW_DIR).as_posix())
+            self.assertEqual(stray_bins, [], f"Stray compiled binaries in repo root: {stray_bins}")
 
         files = self.list_custom_source_files()
         secret_re = re.compile(r"BEGIN\s+(?:RSA\s+)?PRIVATE\s+KEY|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}")

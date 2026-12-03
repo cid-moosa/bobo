@@ -1451,7 +1451,7 @@ void DisplayMenu::render() {
 }
 
 void DisplayMenu::renderHome() {
-    // Full-screen Senti animation edge-to-edge with zero blank borders around it
+    // Full-screen BOBO animation edge-to-edge with zero blank borders around it
     const uint8_t* bmp = (_mascot != nullptr) ? _mascot->currentFrameBitmap() : nullptr;
     if (bmp == nullptr) {
         return;
