@@ -684,6 +684,9 @@ const PinConfig& ConfigManager::pins() const { return _config.pins; }
 const ModuleEnableConfig& ConfigManager::modules() const { return _config.modules; }
 uint32_t ConfigManager::i2cFreqHz() const { return _config.i2cFreqHz; }
 uint32_t ConfigManager::webUiIdleOffMs() const { return _config.webUiIdleOffMs; }
+uint16_t ConfigManager::sleepTimeoutSec() const { return _config.sleepTimeoutSec; }
+uint8_t ConfigManager::displayBrightness() const { return _config.displayBrightness; }
+bool ConfigManager::rgbLedEnabled() const { return _config.rgbLedEnabled; }
 
 PinValidationResult ConfigManager::setPinConfig(const PinConfig& newPins) {
     PinValidationResult res = PinGuardrails::validateConfig(newPins);
@@ -751,6 +754,27 @@ bool ConfigManager::setI2cFreqHz(uint32_t freqHz) {
     return true;
 }
 
+bool ConfigManager::setSleepTimeoutSec(uint16_t seconds) {
+    if (seconds > SentinelConfig::MAX_SLEEP_TIMEOUT_SEC) {
+        return false;
+    }
+    _config.sleepTimeoutSec = seconds;
+    return true;
+}
+
+bool ConfigManager::setDisplayBrightness(uint8_t level) {
+    if (level < SentinelConfig::MIN_DISPLAY_BRIGHTNESS) {
+        return false;
+    }
+    _config.displayBrightness = level;
+    return true;
+}
+
+bool ConfigManager::setRgbLedEnabled(bool enabled) {
+    _config.rgbLedEnabled = enabled;
+    return true;
+}
+
 std::string ConfigManager::toJson() const {
     return serializeJson(_config);
 }
@@ -787,6 +811,17 @@ std::string ConfigManager::serializeJson(const FirmwareConfig& cfg) {
     std::snprintf(numBuf, sizeof(numBuf), "%lu", static_cast<unsigned long>(cfg.webUiIdleOffMs));
     out += ",\"webUiIdleOffMs\":";
     out += numBuf;
+
+    std::snprintf(numBuf, sizeof(numBuf), "%u", static_cast<unsigned>(cfg.sleepTimeoutSec));
+    out += ",\"sleepTimeoutSec\":";
+    out += numBuf;
+
+    std::snprintf(numBuf, sizeof(numBuf), "%u", static_cast<unsigned>(cfg.displayBrightness));
+    out += ",\"displayBrightness\":";
+    out += numBuf;
+
+    out += ",\"rgbLedEnabled\":";
+    out += cfg.rgbLedEnabled ? "true" : "false";
 
     out += ",\"pins\":{";
     constexpr size_t nPins = sizeof(kPinFields) / sizeof(kPinFields[0]);
@@ -853,6 +888,25 @@ bool ConfigManager::parseJson(const char* json, size_t len, FirmwareConfig& outC
                     return false;
                 }
                 candidate.webUiIdleOffMs = static_cast<uint32_t>(val);
+            } else if (key == "sleepTimeoutSec" || key == "sleep_timeout_sec") {
+                int64_t val = 0;
+                if (!reader.parseInt64(val) || val < 0 ||
+                    val > static_cast<int64_t>(SentinelConfig::MAX_SLEEP_TIMEOUT_SEC)) {
+                    return false;
+                }
+                candidate.sleepTimeoutSec = static_cast<uint16_t>(val);
+            } else if (key == "displayBrightness" || key == "display_brightness") {
+                int64_t val = 0;
+                if (!reader.parseInt64(val) || val < SentinelConfig::MIN_DISPLAY_BRIGHTNESS || val > 255) {
+                    return false;
+                }
+                candidate.displayBrightness = static_cast<uint8_t>(val);
+            } else if (key == "rgbLedEnabled" || key == "rgb_led_enabled") {
+                bool bVal = true;
+                if (!reader.parseBool(bVal)) {
+                    return false;
+                }
+                candidate.rgbLedEnabled = bVal;
             } else if (key == "pins") {
                 if (!parsePinsObject(reader, candidate.pins)) {
                     return false;

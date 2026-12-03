@@ -87,10 +87,71 @@ TaskHandle_t s_netTaskHandle = nullptr;
 SystemTelemetry s_telemetry = {};
 uint32_t s_lastBatterySampleMs = 0;
 uint32_t s_lastTelemetryPushMs = 0;
-bool s_prevLowBattery = false;
 bool s_prevWebUiActive = false;
 char s_prevBusyModule[24] = {};
 uint8_t s_prevLedState = 255;
+
+class DualSerialStream final : public Stream {
+  public:
+    int available() override {
+        int n = Serial.available();
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && (ARDUINO_USB_CDC_ON_BOOT == 1)
+        n += Serial0.available();
+#endif
+        return n;
+    }
+    int read() override {
+        if (Serial.available() > 0) {
+            return Serial.read();
+        }
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && (ARDUINO_USB_CDC_ON_BOOT == 1)
+        if (Serial0.available() > 0) {
+            return Serial0.read();
+        }
+#endif
+        return -1;
+    }
+    int peek() override {
+        if (Serial.available() > 0) {
+            return Serial.peek();
+        }
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && (ARDUINO_USB_CDC_ON_BOOT == 1)
+        if (Serial0.available() > 0) {
+            return Serial0.peek();
+        }
+#endif
+        return -1;
+    }
+    void flush() override {
+        Serial.flush();
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && (ARDUINO_USB_CDC_ON_BOOT == 1)
+        Serial0.flush();
+#endif
+    }
+    size_t write(uint8_t ch) override {
+        const size_t w1 = Serial.write(ch);
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && (ARDUINO_USB_CDC_ON_BOOT == 1)
+        const size_t w0 = Serial0.write(ch);
+        return (w1 > w0) ? w1 : w0;
+#else
+        return w1;
+#endif
+    }
+    size_t write(const uint8_t* buf, size_t size) override {
+        if (buf == nullptr || size == 0) {
+            return 0;
+        }
+        const size_t w1 = Serial.write(buf, size);
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && (ARDUINO_USB_CDC_ON_BOOT == 1)
+        const size_t w0 = Serial0.write(buf, size);
+        return (w1 > w0) ? w1 : w0;
+#else
+        return w1;
+#endif
+    }
+};
+
+DualSerialStream s_dualSerial;
 
 template <typename TMod>
 void addAndRegisterModule(TMod& mod, ConfigManager& cfg, ModuleRegistry& reg) {
@@ -101,38 +162,21 @@ void addAndRegisterModule(TMod& mod, ConfigManager& cfg, ModuleRegistry& reg) {
 }
 
 void sampleBattery(const PinConfig& pins) {
-    if (!PinGuardrails::isValidEsp32S3Gpio(pins.batAdc)) {
-        s_telemetry.batteryMv = 0;
-        s_telemetry.batteryPct = 100;
-        s_telemetry.lowBattery = false;
-        return;
-    }
-
-    const uint32_t rawMv = analogReadMilliVolts(static_cast<uint8_t>(pins.batAdc));
-    const uint32_t packMv = rawMv * 2U;  // Standard 1:1 resistive divider
-    if (packMv <= 2200U) {
-        // USB-powered without battery divider attached
-        s_telemetry.batteryMv = static_cast<uint16_t>(packMv);
-        s_telemetry.batteryPct = 100;
-        s_telemetry.lowBattery = false;
-        return;
-    }
-
-    s_telemetry.batteryMv = static_cast<uint16_t>(packMv > 5000U ? 5000U : packMv);
-    if (packMv >= 4200U) {
-        s_telemetry.batteryPct = 100;
-    } else if (packMv <= 3300U) {
-        s_telemetry.batteryPct = 0;
-    } else {
-        s_telemetry.batteryPct = static_cast<uint8_t>(((packMv - 3300U) * 100U) / 900U);
-    }
-    s_telemetry.lowBattery = (packMv < 3450U);
+    (void)pins;
+    // BOBO-S3 runs USB-powered with no onboard battery divider; do not
+    // synthesize fake battery percentages or trigger low-battery sleep.
+    s_telemetry.batteryMv = 0;
+    s_telemetry.batteryPct = 0;
+    s_telemetry.lowBattery = false;
 }
 
 void refreshTelemetry(bool webActive) {
     s_telemetry.psramTotalKb = ESP.getPsramSize() / 1024UL;
     s_telemetry.psramFreeKb = ESP.getFreePsram() / 1024UL;
     s_telemetry.heapFreeKb = ESP.getFreeHeap() / 1024UL;
+    s_telemetry.sleepTimeoutSec = ConfigManager::instance().sleepTimeoutSec();
+    s_telemetry.sleeping = s_mascot.isSleeping();
+    s_telemetry.sleepRemainingSec = s_displayMenu.sleepRemainingSec();
     if (webActive && s_webUiServer.isRunning()) {
         std::snprintf(s_telemetry.webUiUrl, sizeof(s_telemetry.webUiUrl),
                       "http://%s/", s_webUiServer.ipAddress());
@@ -152,9 +196,11 @@ const char* findBusyModuleId() {
     return nullptr;
 }
 
-void updateStatusLed(bool hasBusy, bool lowBat, bool webActive) {
+void updateStatusLed(bool hasBusy, bool lowBat, bool webActive, bool rgbAllowed) {
     uint8_t targetState = 0;
-    if (lowBat) {
+    if (!rgbAllowed) {
+        targetState = 4;
+    } else if (lowBat) {
         targetState = 3;
     } else if (hasBusy) {
         targetState = 2;
@@ -165,7 +211,9 @@ void updateStatusLed(bool hasBusy, bool lowBat, bool webActive) {
         return;
     }
     s_prevLedState = targetState;
-    if (targetState == 3) {
+    if (targetState == 4) {
+        s_led.off();
+    } else if (targetState == 3) {
         s_led.setBlink(220, 120, 0, 700);
     } else if (targetState == 2) {
         s_led.setPulse(0, 200, 255, 900);
@@ -188,6 +236,9 @@ void networkWebUiTask(void* param) {
 
 void setup() {
     Serial.begin(SentinelConfig::SERIAL_BAUD_RATE);
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && (ARDUINO_USB_CDC_ON_BOOT == 1)
+    Serial0.begin(SentinelConfig::SERIAL_BAUD_RATE);
+#endif
     // Never block on while (!Serial) so headless battery boots proceed cleanly.
 
     s_uiStateMutex = xSemaphoreCreateMutex();
@@ -202,6 +253,9 @@ void setup() {
     // Initialize all 10 hardware drivers with graceful degradation
     s_storage.init(bus, cfg.pins);
     s_display.init(bus, cfg.pins);
+    if (s_display.isConnected()) {
+        s_display.setBacklight(cfg.displayBrightness);
+    }
     s_input.init(cfg.pins);
     s_led.init(cfg.pins);
     s_rf24.init(bus, cfg.pins);
@@ -228,7 +282,7 @@ void setup() {
 
     reg.initAll();
 
-    BootDiagnostics::printBanner(Serial, cfgMgr, bus, reg);
+    BootDiagnostics::printBanner(s_dualSerial, cfgMgr, bus, reg);
 
     const uint32_t nowMs = millis();
     s_mascot.init(nowMs, true);
@@ -241,8 +295,9 @@ void setup() {
                        s_controls, s_controlCount);
     s_displayMenu.setStateMutex(s_uiStateMutex);
     s_displayMenu.setTelemetry(s_telemetry);
+    s_displayMenu.setWifiModule(&s_wifiMod);
 
-    s_serialCli.init(Serial, reg, cfgMgr, s_webUiLifecycle, s_mascot,
+    s_serialCli.init(s_dualSerial, reg, cfgMgr, s_webUiLifecycle, s_mascot,
                      s_controls, s_controlCount);
     s_serialCli.setStateMutex(s_uiStateMutex);
     s_serialCli.setBusManager(&bus);
@@ -262,24 +317,33 @@ void setup() {
     s_webUiServer.setStorageDriver(&s_storage);
     s_webUiServer.setDisplayMenu(&s_displayMenu);
     s_webUiServer.setSerialCli(&s_serialCli);
+    s_webUiServer.setWifiModule(&s_wifiMod);
     s_webUiServer.setTelemetry(s_telemetry);
+
+    s_wifiMod.setWpsCoexCallback(
+        [](void* ctx, bool suspendSoftAp) {
+            if (ctx != nullptr) {
+                static_cast<WebUiServer*>(ctx)->onWifiCoexSuspend(suspendSoftAp);
+            }
+        },
+        &s_webUiServer);
 
     if (s_display.isConnected()) {
         s_displayMenu.render();
     }
-    updateStatusLed(false, s_telemetry.lowBattery, false);
+    updateStatusLed(false, s_telemetry.lowBattery, false, cfg.rgbLedEnabled);
 
     xTaskCreatePinnedToCore(
         networkWebUiTask,
-        "sentinel_net",
+        "bobo_net",
         SentinelConfig::NET_TASK_STACK_SIZE,
         nullptr,
         SentinelConfig::NET_TASK_PRIORITY,
         &s_netTaskHandle,
         SentinelConfig::CORE_NET);
 
-    Serial.println(F("Sentinel-S3 ready. Type 'help' for Serial CLI commands."));
-    Serial.print(F("sentinel> "));
+    s_dualSerial.println(F("BOBO-S3 ready. Type 'help' for Serial CLI commands."));
+    s_dualSerial.print(F("bobo> "));
 }
 
 void loop() {
@@ -315,10 +379,21 @@ void loop() {
     }
 
     bool webActive = false;
+    bool deauthAlert = false;
+    bool isSleeping = false;
     const char* busyMod = nullptr;
     if (s_uiStateMutex == nullptr || xSemaphoreTake(s_uiStateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
         webActive = s_webUiLifecycle.isActive();
+        deauthAlert = s_wifiMod.isEnabled() && s_wifiMod.deauthAlert().alertActive;
         busyMod = findBusyModuleId();
+        if (busyMod != nullptr && std::strcmp(busyMod, "wifi") == 0) {
+            const char* hint = s_wifiMod.mascotHint();
+            if (hint != nullptr) {
+                busyMod = hint;
+            }
+        } else if (busyMod == nullptr && deauthAlert) {
+            busyMod = "deauth";
+        }
 
         if (busyMod != nullptr) {
             if (std::strcmp(s_prevBusyModule, busyMod) != 0) {
@@ -330,13 +405,13 @@ void loop() {
             s_mascot.triggerFromModule(nullptr, false);
         }
 
-        if (s_telemetry.lowBattery != s_prevLowBattery || webActive != s_prevWebUiActive) {
-            s_prevLowBattery = s_telemetry.lowBattery;
+        if (webActive != s_prevWebUiActive) {
             s_prevWebUiActive = webActive;
-            s_mascot.setSystemState(s_telemetry.lowBattery, webActive);
+            s_mascot.setWebUiActive(webActive);
         }
 
         s_mascot.update(nowMs);
+        isSleeping = s_mascot.isSleeping();
         if (s_uiStateMutex != nullptr) {
             xSemaphoreGive(s_uiStateMutex);
         }
@@ -350,7 +425,22 @@ void loop() {
         s_webUiServer.setTelemetry(s_telemetry);
     }
 
-    updateStatusLed(busyMod != nullptr, s_telemetry.lowBattery, webActive);
+    const ConfigManager& liveCfg = ConfigManager::instance();
+    const bool rgbAllowed = liveCfg.rgbLedEnabled() && !isSleeping;
+    updateStatusLed(busyMod != nullptr, deauthAlert, webActive, rgbAllowed);
+
+    if (s_display.isConnected()) {
+        const uint8_t activeBright = liveCfg.displayBrightness();
+        const uint8_t targetBright =
+            isSleeping
+                ? ((activeBright > SentinelConfig::SLEEP_DISPLAY_BRIGHTNESS)
+                       ? SentinelConfig::SLEEP_DISPLAY_BRIGHTNESS
+                       : activeBright)
+                : activeBright;
+        if (s_display.backlight() != targetBright) {
+            s_display.setBacklight(targetBright);
+        }
+    }
 
     s_displayMenu.update(nowMs);
     s_serialCli.update();

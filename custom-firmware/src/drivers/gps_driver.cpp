@@ -5,6 +5,7 @@
 #if !defined(UNIT_TEST) && defined(ARDUINO)
 #include <Arduino.h>
 #include <TinyGPS++.h>
+#include "driver/gpio.h"
 
 namespace {
 constexpr size_t GPS_UART_READ_BUDGET = 128;
@@ -61,7 +62,9 @@ bool GpsDriver::init(const PinConfig& pins, uint32_t baudRate) {
     }
 
     const int8_t txArg = PinGuardrails::isValidEsp32S3Gpio(_txPin) ? _txPin : -1;
+    pinMode(static_cast<uint8_t>(_rxPin), INPUT_PULLUP);
     Serial1.begin(_baudRate, SERIAL_8N1, _rxPin, txArg);
+    gpio_pullup_en(static_cast<gpio_num_t>(_rxPin));
     _uartBegun = true;
     _initialized = true;
     return true;
@@ -80,28 +83,30 @@ void GpsDriver::update() {
     }
 
     size_t budget = GPS_UART_READ_BUDGET;
-    bool gotByte = false;
     while (Serial1.available() > 0 && budget > 0) {
         const int ch = Serial1.read();
         if (ch < 0) {
             break;
         }
-        gotByte = true;
         --budget;
         _impl->gps.encode(static_cast<char>(ch));
     }
 
+    // Require actual checksum-validated NMEA sentences so floating UART RX noise
+    // does not trigger false "NMEA OK" readings when no GPS receiver is wired.
+    const uint32_t nowPassed = _impl->gps.passedChecksum();
+    const bool newSentence = (nowPassed > _fix.passedChecksums);
     const uint32_t now = millis();
-    if (gotByte) {
+    if (newSentence) {
         _lastNmeaMs = now;
         _nmeaSeen = true;
-    } else if (_nmeaSeen && (now - _lastNmeaMs) > GPS_NMEA_STALE_MS && _impl->gps.passedChecksum() == 0) {
+    } else if (_nmeaSeen && static_cast<uint32_t>(now - _lastNmeaMs) > GPS_NMEA_STALE_MS) {
         _nmeaSeen = false;
     }
 
     _fix.nmeaSeen = _nmeaSeen;
     _fix.charsProcessed = _impl->gps.charsProcessed();
-    _fix.passedChecksums = _impl->gps.passedChecksum();
+    _fix.passedChecksums = nowPassed;
     _fix.failedChecksums = _impl->gps.failedChecksum();
 
     _fix.locationValid = _impl->gps.location.isValid();

@@ -9,6 +9,7 @@
 #include "drivers/storage_driver.h"
 #include "module_interface.h"
 #include "module_registry.h"
+#include "modules/wifi_module.h"
 #include "pin_guardrails.h"
 #include "ui/display_menu.h"
 #include "ui/mascot_animator.h"
@@ -55,8 +56,11 @@ inline UiModuleControl makeUiModuleControl(T& mod) {
 #define SENTINEL_UI_TELEMETRY_DEFINED
 struct SystemTelemetry {
     uint16_t batteryMv = 0;
-    uint8_t batteryPct = 100;
+    uint8_t batteryPct = 0;
     bool lowBattery = false;
+    uint16_t sleepTimeoutSec = 30;
+    uint32_t sleepRemainingSec = 0;
+    bool sleeping = false;
     uint32_t psramFreeKb = 0;
     uint32_t psramTotalKb = 0;
     uint32_t heapFreeKb = 0;
@@ -69,6 +73,7 @@ class WebUiServer {
     static constexpr uint16_t DEFAULT_PORT = 80;
     static constexpr uint32_t HTTP_SESSION_WINDOW_MS = 15000;
     static constexpr uint32_t WS_BROADCAST_INTERVAL_MS = 1000;
+    static constexpr uint32_t WS_MIRROR_MIN_INTERVAL_MS = 40;
     static constexpr size_t MAX_CONTROLS = ModuleRegistry::MAX_MODULES;
 
     WebUiServer();
@@ -92,6 +97,8 @@ class WebUiServer {
     void setStorageDriver(StorageDriver* storage);
     void setDisplayMenu(DisplayMenu* menu);
     void setSerialCli(SerialCli* cli);
+    void setWifiModule(WifiModule* wifi);
+    void onWifiCoexSuspend(bool suspendSoftAp);
     void scheduleReboot(uint32_t delayMs = 250);
 
     void tick(uint32_t nowMs);
@@ -110,7 +117,7 @@ class WebUiServer {
     void stopServer();
     void noteHttpActivity();
     uint32_t computeActiveClients(uint32_t nowMs) const;
-    void broadcastStatusIfReady(uint32_t nowMs);
+    void broadcastStatusIfReady(uint32_t nowMs, bool force = false);
 
     ModuleRegistry* _registry = nullptr;
     ConfigManager* _config = nullptr;
@@ -120,6 +127,7 @@ class WebUiServer {
     StorageDriver* _storage = nullptr;
     DisplayMenu* _displayMenu = nullptr;
     SerialCli* _serialCli = nullptr;
+    WifiModule* _wifiMod = nullptr;
     void* _stateMutex = nullptr;
 
     UiModuleControl _controls[MAX_CONTROLS] = {};
@@ -133,6 +141,10 @@ class WebUiServer {
     bool _hasHttpActivity = false;
     uint32_t _lastBroadcastMs = 0;
     uint32_t _lastClientCount = 0;
+    uint32_t _lastBroadcastRevision = 0;
+    uint8_t _lastBroadcastScenario = 255U;
+    uint8_t _lastBroadcastFrame = 255U;
+    bool _lastBroadcastSleeping = false;
     bool _rebootPending = false;
     uint32_t _rebootAtMs = 0;
     char _ipStr[24] = "0.0.0.0";

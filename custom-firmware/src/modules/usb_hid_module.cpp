@@ -33,10 +33,10 @@ bool isDuckyFile(const char* name) {
 }
 
 const char kBuiltInSampleDucky[] =
-    "REM Sentinel-S3 DuckyScript Sample\n"
+    "REM BOBO-S3 DuckyScript Sample\n"
     "DEFAULT_DELAY 25\n"
     "DELAY 150\n"
-    "STRING Sentinel-S3 USB HID Active\n"
+    "STRING BOBO-S3 USB HID Active\n"
     "ENTER\n";
 
 }  // namespace
@@ -263,6 +263,22 @@ bool UsbHidModule::executeCommand(const char* cmd, char* outMsg, size_t outLen) 
     }
     if (strcmp(cmd, "scan") == 0 || strcmp(cmd, "list") == 0) {
         return triggerAction(2, outMsg, outLen);
+    }
+    if (strcmp(cmd, "scripts_json") == 0) {
+        if (outMsg != nullptr && outLen > 2) {
+            size_t pos = 0;
+            pos += static_cast<size_t>(snprintf(outMsg + pos, outLen - pos, "["));
+            for (size_t i = 0; i < _scriptCount && pos + 48 < outLen; ++i) {
+                pos += static_cast<size_t>(snprintf(
+                    outMsg + pos, outLen - pos, "%s{\"idx\":%u,\"path\":\"%.80s\",\"sd\":%s}",
+                    (i > 0) ? "," : "", static_cast<unsigned>(i), _scripts[i],
+                    (_scriptTargets[i] == StorageTarget::SD) ? "true" : "false"));
+            }
+            if (pos + 2 <= outLen) {
+                snprintf(outMsg + pos, outLen - pos, "]");
+            }
+        }
+        return true;
     }
     if (strcmp(cmd, "abort") == 0 || strcmp(cmd, "stop") == 0) {
         return triggerAction(3, outMsg, outLen);

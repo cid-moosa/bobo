@@ -5,7 +5,7 @@
 // ----------------------------------------------------------------------------
 // Firmware Identity
 // ----------------------------------------------------------------------------
-#define SENTINEL_FW_NAME    "Sentinel-S3"
+#define SENTINEL_FW_NAME    "BOBO-S3"
 #define SENTINEL_FW_VERSION "0.1.0"
 #define SENTINEL_HW_TARGET  "ESP32-S3-WROOM-1 N16R8"
 
@@ -75,11 +75,17 @@ constexpr uint32_t I2C0_DEFAULT_FREQ_HZ = 100000;
 constexpr uint32_t I2C_STUCK_THRESHOLD_MS = 1500;
 constexpr uint32_t I2C_POLL_INTERVAL_MS = 300;
 constexpr uint32_t WEBUI_IDLE_OFF_MS = 60000;
+constexpr uint16_t DEFAULT_SLEEP_TIMEOUT_SEC = 30;
+constexpr uint16_t MAX_SLEEP_TIMEOUT_SEC = 3600;
+constexpr uint8_t DEFAULT_DISPLAY_BRIGHTNESS = 255;
+constexpr uint8_t MIN_DISPLAY_BRIGHTNESS = 10;
+constexpr uint8_t SLEEP_DISPLAY_BRIGHTNESS = 12;
+constexpr bool DEFAULT_RGB_LED_ENABLED = true;
 
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 
 constexpr const char* CONFIG_FILE_PATH = "/config.json";
-constexpr const char* CONFIG_NVS_NAMESPACE = "sentinel_cfg";  // <= 15 chars
+constexpr const char* CONFIG_NVS_NAMESPACE = "bobo_cfg";      // <= 15 chars
 constexpr const char* CONFIG_FS_PARTITION = "spiffs";         // LittleFS label
 
 }  // namespace SentinelConfig

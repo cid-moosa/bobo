@@ -2,6 +2,7 @@
 
 #if !defined(UNIT_TEST)
 #include <Arduino.h>
+#include <driver/gpio.h>
 #else
 #include <chrono>
 #include <condition_variable>
@@ -295,7 +296,7 @@ bool BusManager::pollI2c0Recovery(uint32_t nowMs) {
     if (_status[idx].activeLock) {
         return false;
     }
-    const bool sdaLow = (digitalRead(static_cast<uint8_t>(_pins.i2cSda)) == LOW);
+    const bool sdaLow = (gpio_get_level(static_cast<gpio_num_t>(_pins.i2cSda)) == 0);
 #else
     const bool sdaLow = false;
 #endif

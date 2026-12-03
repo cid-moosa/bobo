@@ -1,4 +1,4 @@
-# Sentinel-S3 — Workspace Reconnaissance & Architecture Analysis Report
+# BOBO-S3 — Workspace Reconnaissance & Architecture Analysis Report
 
 **Target Hardware:** ESP32-S3-WROOM-1 N16R8 (Dual-core Xtensa LX7 @ 240 MHz, 16 MB QIO Flash, 8 MB Octal OPI PSRAM, Native USB OTG CDC)  
 **Target Toolchain:** PlatformIO (`pioarduino/platform-espressif32 @ 55.03.39`, Arduino-ESP32 `3.3.9`, ESP-IDF `5.5.4`) + Host `[env:native]` (Unity `2.6.1`, `g++ -std=gnu++17`)  
@@ -16,13 +16,13 @@ The workspace root (`c:\Users\CIDMOOSA\Desktop\programing\esp32 s3 firmware proj
 | `include/` | Empty directory | Unused root header placeholder |
 | `lib/` | Empty directory | Unused root library placeholder |
 | `src/hal/` | Empty directory (`src/` contains only empty `hal/`) | Unused root HAL placeholder |
-| `reference/` | 11 read-only upstream firmware repositories | Architecture, driver, and feature reference corpus |
+| `reference/` | 14 read-only upstream & local reference repositories | Architecture, driver, and feature reference corpus |
 | `vendor/` | 14 read-only vendored libraries + `vendor/LOCK.txt` | Pinned dependency corpus (curated subset used in `lib_deps`) |
 | `data/` | `data/ir/Flipper-IRDB/` and `data/portals/evilportals/` | Static IR signal definitions and captive portal HTML templates |
-| `custom-firmware/` | Target production firmware workspace (`ANALYSIS_REPORT.md`, `platformio.ini`, `partitions.csv`, `include/`, `src/`, `test/`) | Clean Sentinel-S3 PlatformIO project |
+| `custom-firmware/` | Target production firmware workspace (`ANALYSIS_REPORT.md`, `platformio.ini`, `partitions.csv`, `include/`, `src/`, `test/`) | Clean BOBO-S3 PlatformIO project |
 
-### 1.2 Reference Repositories (`reference/` — 11 Repositories)
-All 11 repositories in `reference/` were inspected as read-only sources and verified clean (`git status --short` empty).
+### 1.2 Reference Repositories (`reference/` — 14 Repositories)
+All 14 repositories in `reference/` are kept as read-only sources.
 
 | # | Repository | Commit (`HEAD`) | Build System(s) | Target MCU(s) | Primary Subsystems & Reference Value |
 |---|---|---|---|---|---|
@@ -37,6 +37,9 @@ All 11 repositories in `reference/` were inspected as read-only sources and veri
 | 9 | `Evil-M5Project` | `0644df4` | Arduino (`.ino` per board + `src/` headers) | ESP32, ESP32-S3 (`AtomS3`, `Cardputer`, `CoreS3`, `Dial`), ESP32-C6 | Multi-board LovyanGFX shim (`awok/awok_lgfx.h`), IR remote controller, multi-protocol NFC/RFID parsers, 802.11 / BLE utilities, WiGLE geofence & offline map tiles |
 | 10 | `ghostesp` | `51b5c8b` | ESP-IDF (`CMakeLists.txt`, `configs/sdkconfig.*`) | ESP32, ESP32-S3, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-P4 | Pure ESP-IDF dual-OTA partition patterns, LVGL/display manager, PN532/ST25R3916 NFC components, 802.11/BLE/IR/GPS/WebUI architecture |
 | 11 | `h4-mousejack` | `9a1fbc9` | Arduino + Python host tools (`firmware/h4_mousejack/`, `host/`, `tests/`) | ESP32 / nRF24L01+ | 2.4 GHz ESB radio sniffer, HID frame framing, and nRF24L01+ register/channel sweep state machine |
+| 12 | `esp32s3-nrf24-controller` | `local` | PlatformIO (`platformio.ini`) | ESP32-S3 | Standalone 2.4 GHz nRF24 channel scanner & SPI pattern (active RF jamming excluded) |
+| 13 | `esp32s3-wps-fetcher` | `local` | PlatformIO (`platformio.ini`) | ESP32-S3 | Authorized WPS Push-Button (`WPS_TYPE_PBC`) station provisioning & WebUI/OLED retrieval |
+| 14 | `snorty-esp32` | `local` | PlatformIO (`platformio.ini`) | ESP32 | Snorty Pig pixel-art mascot, FSPL RSSI distance estimator, and AP security posture display (third-party credential guessing & Telegram exfil excluded) |
 
 ### 1.3 Vendored Libraries (`vendor/` — 14 Directories + `LOCK.txt`)
 All 14 folders in `vendor/` match their pinned commit SHA-1 hashes in `vendor/LOCK.txt` and have clean `git status`. Because `vendor/` contains conflicting dependencies and non-library app trees, **global `lib_extra_dirs = ../vendor` MUST NOT be used**; instead, `platformio.ini` pins individual clean `file://../vendor/<name>` entries plus PlatformIO Registry packages.
@@ -76,9 +79,9 @@ Both asset repositories in `data/` have clean `git status`:
 
 ## 2. Inferred Firmware Identity & Goal
 
-- **Inferred Unified Firmware Name:** **Sentinel-S3**
+- **Unified Firmware Name:** **BOBO-S3**
 - **Target Board:** **ESP32-S3-WROOM-1 N16R8** (Dual-core Xtensa LX7 @ 240 MHz, 16 MB QIO SPI Flash, 8 MB Octal OPI PSRAM, memory mode `qio_opi`, Native USB OTG CDC with `-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`).
-- **Inferred Main Goal:** Consolidate the multi-protocol wireless, RF, optical, NFC, USB HID, and location-logging capabilities observed across the 11 reference repositories into a single, modular, production-grade ESP32-S3 N16R8 diagnostics firmware in `./custom-firmware/`. Specifically, Sentinel-S3 resolves the hardware fragmentation, pin-collision hazards, blocking loops, and Arduino-ESP32 v3.x incompatibilities in the reference corpus by introducing:
+- **Inferred Main Goal:** Consolidate the multi-protocol wireless, RF, optical, NFC, USB HID, and location-logging capabilities observed across the 14 reference repositories into a single, modular, production-grade ESP32-S3 N16R8 diagnostics firmware in `./custom-firmware/`. Specifically, BOBO-S3 resolves the hardware fragmentation, pin-collision hazards, blocking loops, and Arduino-ESP32 v3.x incompatibilities in the reference corpus by introducing:
   1. **Compile-time and runtime N16R8 GPIO guardrails** (`PinGuardrails` + `ConfigManager` persisted in NVS and LittleFS).
   2. **Mutex-arbitrated, dual-SPI + I2C bus isolation** (`BusManager` separating high-speed Display/SD on `SPI2/FSPI` from RF transceivers on `SPI3/HSPI`, plus non-blocking 9-clock I2C bus recovery).
   3. **Explicit PSRAM buffer discipline** (`PsramAllocator` with `psramFound()` verification and internal DRAM fallback).
@@ -261,7 +264,7 @@ spiffs,     data, spiffs,   0x910000, 0x6E0000,
 coredump,   data, coredump, 0xFF0000, 0x10000,
 ```
 
-- `nvs`: `20 KB` (`0x5000`) — stores `sentinel_cfg` (pinout & module enable flags, keys `<= 15` chars) and Wi-Fi calibration data.
+- `nvs`: `20 KB` (`0x5000`) — stores `bobo_cfg` (pinout & module enable flags, keys `<= 15` chars) and Wi-Fi calibration data.
 - `otadata`: `8 KB` (`0x2000`) at `0xE000` — matches `boot_app0.bin` offset.
 - `ota_0` / `ota_1`: `4.5 MB` each (`0x480000` = `4,718,592 B`) — ample headroom for Wi-Fi + NimBLE + ESPAsyncWebServer + LovyanGFX + RadioLib + IRremoteESP8266.
 - `spiffs` (LittleFS): `6.875 MB` (`0x6E0000` = `7,208,960 B`) — stores `/config.json`, Web UI SPA assets, portal templates, and IR databases.

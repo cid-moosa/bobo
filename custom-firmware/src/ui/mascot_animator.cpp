@@ -37,12 +37,14 @@ void MascotAnimator::init(uint32_t nowMs, bool playBootSplash) {
     _lastNowMs = nowMs;
     _lastFrameMs = nowMs;
     _frameIndex = 0;
-    _lowBat = false;
+    _sleeping = false;
     _webUiActive = false;
     _hasActiveModule = false;
     _activeModule = MascotScenario::IDLE_CHILL;
     _hasManualScenario = false;
     _manualScenario = MascotScenario::IDLE_CHILL;
+    _menuPreviewActive = false;
+    _menuPreviewScenario = MascotScenario::IDLE_CHILL;
     _initialized = true;
 
     if (playBootSplash) {
@@ -109,6 +111,36 @@ void MascotAnimator::setScenario(MascotScenario sc, bool oneShot) {
     transitionTo(safe, oneShot, oneShot);
 }
 
+void MascotAnimator::playTransitionThenLoop(MascotScenario transientSc, MascotScenario loopSc) {
+    if (!_initialized) {
+        init(0, false);
+    }
+    _menuPreviewActive = true;
+    _menuPreviewScenario = sanitizeScenario(loopSc);
+    transitionTo(sanitizeScenario(transientSc), true, true);
+}
+
+void MascotAnimator::setMenuPreview(bool active, MascotScenario loopSc) {
+    if (!_initialized) {
+        init(0, false);
+    }
+    _menuPreviewActive = active;
+    _menuPreviewScenario = sanitizeScenario(loopSc);
+    if (!active) {
+        if (!_oneShot) {
+            transitionTo(resolveFallbackScenario(), false, false);
+        }
+        return;
+    }
+    if (!_oneShot) {
+        transitionTo(_menuPreviewScenario, false, false);
+    }
+}
+
+bool MascotAnimator::isMenuPreview() const {
+    return _menuPreviewActive;
+}
+
 bool MascotAnimator::triggerFromModule(const char* modId, bool active) {
     if (!_initialized) {
         init(0, false);
@@ -130,13 +162,28 @@ bool MascotAnimator::triggerFromModule(const char* modId, bool active) {
     bool isEventOneShot = false;
     bool recognized = true;
 
-    if (equalsIgnoreCase(modId, "wifi") || equalsIgnoreCase(modId, "portal") ||
-        equalsIgnoreCase(modId, "wifi_scan")) {
+    if (equalsIgnoreCase(modId, "wifi") || equalsIgnoreCase(modId, "wifi_scan")) {
         mapped = MascotScenario::SCAN_WIFI;
+    } else if (equalsIgnoreCase(modId, "snorty") || equalsIgnoreCase(modId, "snorty_scan")) {
+        mapped = MascotScenario::SNORTY_SCAN;
+    } else if (equalsIgnoreCase(modId, "snorty_audit")) {
+        mapped = MascotScenario::SNORTY_AUDIT;
+    } else if (equalsIgnoreCase(modId, "snorty_happy")) {
+        mapped = MascotScenario::SNORTY_HAPPY;
+    } else if (equalsIgnoreCase(modId, "wps") || equalsIgnoreCase(modId, "wps_pbc")) {
+        mapped = MascotScenario::WPS_PAIRING;
+    } else if (equalsIgnoreCase(modId, "deauth") || equalsIgnoreCase(modId, "deauth_alert")) {
+        mapped = MascotScenario::DEAUTH_ALERT;
+    } else if (equalsIgnoreCase(modId, "lan") || equalsIgnoreCase(modId, "lan_scan")) {
+        mapped = MascotScenario::LAN_SCAN;
+    } else if (equalsIgnoreCase(modId, "portal") || equalsIgnoreCase(modId, "captive")) {
+        mapped = MascotScenario::PORTAL_LURE;
     } else if (equalsIgnoreCase(modId, "ble") || equalsIgnoreCase(modId, "bluetooth")) {
         mapped = MascotScenario::SCAN_BLE;
+    } else if (equalsIgnoreCase(modId, "nrf24")) {
+        mapped = MascotScenario::RF_NRF24;
     } else if (equalsIgnoreCase(modId, "subghz") || equalsIgnoreCase(modId, "cc1101") ||
-               equalsIgnoreCase(modId, "nrf24") || equalsIgnoreCase(modId, "rf")) {
+               equalsIgnoreCase(modId, "rf")) {
         mapped = MascotScenario::RF_TX_SUBGHZ;
     } else if (equalsIgnoreCase(modId, "ir") || equalsIgnoreCase(modId, "infrared")) {
         mapped = MascotScenario::IR_BLAST;
@@ -148,9 +195,15 @@ bool MascotAnimator::triggerFromModule(const char* modId, bool active) {
         mapped = MascotScenario::USB_HID;
     } else if (equalsIgnoreCase(modId, "gps") || equalsIgnoreCase(modId, "wardrive")) {
         mapped = MascotScenario::GPS_SEARCH;
+    } else if (equalsIgnoreCase(modId, "settings")) {
+        mapped = MascotScenario::SETTINGS_GEAR;
+    } else if (equalsIgnoreCase(modId, "files") || equalsIgnoreCase(modId, "sd")) {
+        mapped = MascotScenario::FILES_BROWSE;
+    } else if (equalsIgnoreCase(modId, "cli") || equalsIgnoreCase(modId, "terminal")) {
+        mapped = MascotScenario::CLI_TERMINAL;
     } else if (equalsIgnoreCase(modId, "webui") || equalsIgnoreCase(modId, "web_ui")) {
-        mapped = MascotScenario::WEBUI_ONLINE;
         _webUiActive = active;
+        return true;
     } else if (equalsIgnoreCase(modId, "success") || equalsIgnoreCase(modId, "ok")) {
         mapped = MascotScenario::SUCCESS_HAPPY;
         isEventOneShot = true;
@@ -175,13 +228,9 @@ bool MascotAnimator::triggerFromModule(const char* modId, bool active) {
     }
 
     if (active) {
-        if (mapped == MascotScenario::WEBUI_ONLINE) {
-            if (!_hasActiveModule && !_oneShot) {
-                transitionTo(resolveFallbackScenario(), false, false);
-            }
-        } else {
-            _hasActiveModule = true;
-            _activeModule = mapped;
+        _hasActiveModule = true;
+        _activeModule = mapped;
+        if (!_menuPreviewActive) {
             transitionTo(mapped, false, false);
         }
     } else {
@@ -189,29 +238,50 @@ bool MascotAnimator::triggerFromModule(const char* modId, bool active) {
             _hasActiveModule = false;
             _activeModule = MascotScenario::IDLE_CHILL;
         }
-        if (!_oneShot) {
+        if (!_oneShot && !_menuPreviewActive) {
             transitionTo(resolveFallbackScenario(), false, false);
         }
     }
     return true;
 }
 
-void MascotAnimator::setSystemState(bool lowBat, bool webUiActive) {
+void MascotAnimator::setSystemState(bool sleeping, bool webUiActive) {
     if (!_initialized) {
         init(0, false);
     }
 
-    _lowBat = lowBat;
+    _sleeping = sleeping;
     _webUiActive = webUiActive;
     _hasManualScenario = false;
 
-    if (!_oneShot && !_hasActiveModule) {
+    if (!_oneShot && !_hasActiveModule && !_menuPreviewActive) {
         transitionTo(resolveFallbackScenario(), false, false);
     }
 }
 
+void MascotAnimator::setSleeping(bool sleeping) {
+    if (!_initialized) {
+        init(0, false);
+    }
+    if (_sleeping == sleeping) {
+        return;
+    }
+    _sleeping = sleeping;
+    if (!_oneShot && !_hasActiveModule && !_menuPreviewActive) {
+        transitionTo(resolveFallbackScenario(), false, false);
+    }
+}
+
+void MascotAnimator::setWebUiActive(bool webUiActive) {
+    _webUiActive = webUiActive;
+}
+
 MascotScenario MascotAnimator::currentScenario() const {
     return _current;
+}
+
+MascotScenario MascotAnimator::nextScenario() const {
+    return resolveFallbackScenario();
 }
 
 const uint8_t* MascotAnimator::currentFrameBitmap() const {
@@ -240,8 +310,12 @@ bool MascotAnimator::isOneShot() const {
     return _oneShot;
 }
 
+bool MascotAnimator::isSleeping() const {
+    return _sleeping;
+}
+
 bool MascotAnimator::isLowBattery() const {
-    return _lowBat;
+    return _sleeping;
 }
 
 bool MascotAnimator::isWebUiActive() const {
@@ -294,9 +368,26 @@ const MascotScenarioMeta* MascotAnimator::findScenario(const char* name) {
     };
     static constexpr AliasEntry kAliases[] = {
         {"boot", MascotScenario::BOOT_SPLASH},
+        {"bobo_boot", MascotScenario::BOOT_SPLASH},
         {"idle", MascotScenario::IDLE_CHILL},
+        {"bobo", MascotScenario::IDLE_CHILL},
+        {"bobo_idle", MascotScenario::IDLE_CHILL},
+        {"sleep", MascotScenario::SLEEP},
+        {"bobo_sleep", MascotScenario::SLEEP},
+        {"sleeping", MascotScenario::SLEEP},
+        {"sleep_lowbat", MascotScenario::SLEEP},
+        {"lowbat", MascotScenario::SLEEP},
+        {"hop_next", MascotScenario::MENU_HOP_NEXT},
+        {"next", MascotScenario::MENU_HOP_NEXT},
+        {"hop_prev", MascotScenario::MENU_HOP_PREV},
+        {"prev", MascotScenario::MENU_HOP_PREV},
+        {"select", MascotScenario::OPTION_SELECT},
+        {"back", MascotScenario::MENU_BACK},
         {"wifi", MascotScenario::SCAN_WIFI},
+        {"portal", MascotScenario::PORTAL_LURE},
+        {"captive", MascotScenario::PORTAL_LURE},
         {"ble", MascotScenario::SCAN_BLE},
+        {"nrf24", MascotScenario::RF_NRF24},
         {"subghz", MascotScenario::RF_TX_SUBGHZ},
         {"rf", MascotScenario::RF_TX_SUBGHZ},
         {"ir", MascotScenario::IR_BLAST},
@@ -305,13 +396,27 @@ const MascotScenarioMeta* MascotAnimator::findScenario(const char* name) {
         {"usb_hid", MascotScenario::USB_HID},
         {"badusb", MascotScenario::USB_HID},
         {"gps", MascotScenario::GPS_SEARCH},
+        {"settings", MascotScenario::SETTINGS_GEAR},
         {"webui", MascotScenario::WEBUI_ONLINE},
+        {"files", MascotScenario::FILES_BROWSE},
+        {"sd", MascotScenario::FILES_BROWSE},
+        {"cli", MascotScenario::CLI_TERMINAL},
+        {"terminal", MascotScenario::CLI_TERMINAL},
         {"success", MascotScenario::SUCCESS_HAPPY},
         {"happy", MascotScenario::SUCCESS_HAPPY},
-        {"sleep", MascotScenario::SLEEP_LOWBAT},
-        {"lowbat", MascotScenario::SLEEP_LOWBAT},
         {"alert", MascotScenario::ALERT_ERROR},
         {"error", MascotScenario::ALERT_ERROR},
+        {"snorty", MascotScenario::SNORTY_SCAN},
+        {"snorty_scan", MascotScenario::SNORTY_SCAN},
+        {"snorty_audit", MascotScenario::SNORTY_AUDIT},
+        {"snorty_happy", MascotScenario::SNORTY_HAPPY},
+        {"oink", MascotScenario::SNORTY_HAPPY},
+        {"wps", MascotScenario::WPS_PAIRING},
+        {"wps_pbc", MascotScenario::WPS_PAIRING},
+        {"deauth", MascotScenario::DEAUTH_ALERT},
+        {"jam", MascotScenario::DEAUTH_ALERT},
+        {"lan", MascotScenario::LAN_SCAN},
+        {"hosts", MascotScenario::LAN_SCAN},
     };
     for (const auto& entry : kAliases) {
         if (equalsIgnoreCase(entry.alias, name)) {
@@ -332,17 +437,17 @@ bool MascotAnimator::findScenario(const char* name, MascotScenario& outScenario)
 }
 
 MascotScenario MascotAnimator::resolveFallbackScenario() const {
+    if (_menuPreviewActive) {
+        return _menuPreviewScenario;
+    }
     if (_hasActiveModule) {
         return _activeModule;
     }
     if (_hasManualScenario) {
         return _manualScenario;
     }
-    if (_lowBat) {
-        return MascotScenario::SLEEP_LOWBAT;
-    }
-    if (_webUiActive) {
-        return MascotScenario::WEBUI_ONLINE;
+    if (_sleeping) {
+        return MascotScenario::SLEEP;
     }
     return MascotScenario::IDLE_CHILL;
 }

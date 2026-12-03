@@ -56,8 +56,11 @@ inline UiModuleControl makeUiModuleControl(T& mod) {
 #define SENTINEL_UI_TELEMETRY_DEFINED
 struct SystemTelemetry {
     uint16_t batteryMv = 0;
-    uint8_t batteryPct = 100;
+    uint8_t batteryPct = 0;
     bool lowBattery = false;
+    uint16_t sleepTimeoutSec = 30;
+    uint32_t sleepRemainingSec = 0;
+    bool sleeping = false;
     uint32_t psramFreeKb = 0;
     uint32_t psramTotalKb = 0;
     uint32_t heapFreeKb = 0;
@@ -116,6 +119,9 @@ class SerialCli {
     bool handleReboot(char* outBuf, size_t outBufLen);
     bool handleWebUi(const char* args, char* outBuf, size_t outBufLen);
     bool handleMascot(const char* args, char* outBuf, size_t outBufLen);
+    bool handleSleep(const char* args, char* outBuf, size_t outBufLen);
+    bool handleBrightness(const char* args, char* outBuf, size_t outBufLen);
+    bool handleRgb(const char* args, char* outBuf, size_t outBufLen);
 
 #if !defined(UNIT_TEST) && defined(ARDUINO)
     Stream* _io = nullptr;

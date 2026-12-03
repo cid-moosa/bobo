@@ -1,6 +1,7 @@
 #include "modules/ble_module.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -217,8 +218,8 @@ uint8_t lookupHidKey(char c, uint8_t* outMod) {
 class SentinelBleHidKeyboard {
   public:
     SentinelBleHidKeyboard(const char* name, const char* manufacturer, uint8_t batteryPct)
-        : _deviceName(name ? name : "Sentinel-S3 KB"),
-          _manufacturer(manufacturer ? manufacturer : "Sentinel"),
+        : _deviceName(name ? name : "BOBO-S3 KB"),
+          _manufacturer(manufacturer ? manufacturer : "BOBO"),
           _batteryPct(batteryPct > 100 ? 100 : batteryPct),
           _serverCb(*this),
           _ledCb(*this) {}
@@ -535,7 +536,7 @@ bool BleModule::startScan(uint32_t durationMs) {
 
 #if !defined(UNIT_TEST) && defined(ARDUINO)
     if (!NimBLEDevice::isInitialized()) {
-        NimBLEDevice::init("Sentinel-S3");
+        NimBLEDevice::init("BOBO-S3");
     }
     NimBLEScan* pScan = NimBLEDevice::getScan();
     if (pScan == nullptr || _impl->scanCb == nullptr) {
@@ -592,7 +593,7 @@ bool BleModule::startContinuityAdv() {
 
 #if !defined(UNIT_TEST) && defined(ARDUINO)
     if (!NimBLEDevice::isInitialized()) {
-        NimBLEDevice::init("Sentinel-S3");
+        NimBLEDevice::init("BOBO-S3");
     }
     _advSpamActive = true;
     _impl->lastAdvStepMs = millis() - BLE_ADV_ROTATE_MS;
@@ -624,7 +625,7 @@ bool BleModule::startHidMode() {
         if (NimBLEDevice::isInitialized()) {
             NimBLEDevice::deinit(true);
         }
-        _impl->kbd = new SentinelBleHidKeyboard("Sentinel-S3 KB", "Sentinel", 100);
+        _impl->kbd = new SentinelBleHidKeyboard("BOBO-S3 KB", "BOBO", 100);
         if (_impl->kbd == nullptr) {
             _lastError = -3;
             return false;
@@ -939,12 +940,68 @@ bool BleModule::executeCommand(const char* cmd, char* outMsg, size_t outLen) {
         }
         return true;
     }
+    if (strcmp(cmd, "audit") == 0) {
+        if (outMsg != nullptr && outLen > 0) {
+            if (_deviceCount == 0) {
+                snprintf(outMsg, outLen, "BLE empty; run 'ble scan'");
+            } else {
+                const float expVal = (-59.0f - static_cast<float>(_devices[0].rssi)) / 20.0f;
+                float dist = powf(10.0f, expVal);
+                if (dist < 0.1f) dist = 0.1f;
+                if (dist > 999.0f) dist = 999.0f;
+                snprintf(outMsg, outLen, "BLE:%lu top:%.16s %.1fm rssi:%d", static_cast<unsigned long>(_deviceCount),
+                         _devices[0].name, static_cast<double>(dist), static_cast<int>(_devices[0].rssi));
+            }
+        }
+        return true;
+    }
+    if (strcmp(cmd, "devices_json") == 0) {
+        if (outMsg != nullptr && outLen > 2) {
+            size_t pos = 0;
+            pos += static_cast<size_t>(snprintf(outMsg + pos, outLen - pos, "["));
+            for (size_t i = 0; i < _deviceCount && pos + 96 < outLen; ++i) {
+                char safeName[36] = {};
+                size_t si = 0;
+                for (size_t k = 0; _devices[i].name[k] != '\0' && si + 1 < sizeof(safeName); ++k) {
+                    const char ch = _devices[i].name[k];
+                    safeName[si++] = (ch == '"' || ch == '\\' || static_cast<unsigned char>(ch) < 32u) ? '_' : ch;
+                }
+                safeName[si] = '\0';
+                const float expVal = (-59.0f - static_cast<float>(_devices[i].rssi)) / 20.0f;
+                float dist = powf(10.0f, expVal);
+                if (dist < 0.1f) dist = 0.1f;
+                if (dist > 999.0f) dist = 999.0f;
+                const char* vendor = "Unknown";
+                if (_devices[i].hasMfg) {
+                    switch (_devices[i].mfgId) {
+                        case 0x004Cu: vendor = "Apple"; break;
+                        case 0x0006u: vendor = "Microsoft"; break;
+                        case 0x0075u: vendor = "Samsung"; break;
+                        case 0x00E0u: vendor = "Google"; break;
+                        case 0x0059u: vendor = "Nordic"; break;
+                        case 0x02E5u: vendor = "Espressif"; break;
+                        default: vendor = "Custom"; break;
+                    }
+                }
+                pos += static_cast<size_t>(snprintf(
+                    outMsg + pos, outLen - pos,
+                    "%s{\"addr\":\"%.17s\",\"name\":\"%s\",\"rssi\":%d,\"distM\":%.1f,\"conn\":%s,\"mfg\":%u,\"vendor\":\"%s\"}",
+                    (i > 0) ? "," : "", _devices[i].address, safeName, static_cast<int>(_devices[i].rssi),
+                    static_cast<double>(dist), _devices[i].connectable ? "true" : "false",
+                    static_cast<unsigned>(_devices[i].hasMfg ? _devices[i].mfgId : 0u), vendor));
+            }
+            if (pos + 2 <= outLen) {
+                snprintf(outMsg + pos, outLen - pos, "]");
+            }
+        }
+        return true;
+    }
     if (strcmp(cmd, "stop") == 0) {
         return triggerAction(3, outMsg, outLen);
     }
 
     if (outMsg != nullptr && outLen > 0) {
-        snprintf(outMsg, outLen, "Cmds: scan|adv|hid start|hid type <txt>|hid enter|list|stop");
+        snprintf(outMsg, outLen, "Cmds: scan|adv|hid start|hid type <txt>|hid enter|list|audit|stop");
     }
     return false;
 }

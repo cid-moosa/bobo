@@ -71,7 +71,7 @@ bool GpsModule::ensureLogFiles() {
 
     if (!_csvHeaderWritten) {
         static const char kWigleHeader[] =
-            "WigleWifi-1.4,appRelease=Sentinel-S3,model=ESP32-S3-N16R8,release=0.1.0,device=Sentinel,display=OLED/TFT,board=ESP32S3,brand=Sentinel\n"
+            "WigleWifi-1.4,appRelease=BOBO-S3,model=ESP32-S3-N16R8,release=0.1.0,device=BOBO,display=OLED/TFT,board=ESP32S3,brand=BOBO\n"
             "MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n";
         if (!_storage.writeTextFile(_logTarget, _csvPath, kWigleHeader, false)) {
             return false;
@@ -83,7 +83,7 @@ bool GpsModule::ensureLogFiles() {
         static const char kKmlHeader[] =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             "<kml xmlns=\"http://www.opengis.net/kml/2.2\">\n"
-            "<Document><name>Sentinel-S3 Wardrive Track</name>\n";
+            "<Document><name>BOBO-S3 Wardrive Track</name>\n";
         if (!_storage.writeTextFile(_logTarget, _kmlPath, kKmlHeader, false)) {
             return false;
         }
@@ -198,7 +198,7 @@ void GpsModule::update() {
     _lastLat = f.latitude;
     _lastLon = f.longitude;
     _hasLastLoggedCoord = true;
-    appendWigleRow("00:00:00:00:00:00", "Sentinel-Track", "[GPS]", 0, 0, "GPS");
+    appendWigleRow("00:00:00:00:00:00", "BOBO-Track", "[GPS]", 0, 0, "GPS");
     appendKmlPoint("Track", f);
 }
 

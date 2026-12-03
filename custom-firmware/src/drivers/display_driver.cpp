@@ -77,15 +77,6 @@ bool probeI2cOledAddress(TwoWire* wire, uint8_t addr, OledController* guessedCtr
     }
     if (guessedCtrl != nullptr) {
         *guessedCtrl = OledController::SSD1306;
-        wire->beginTransmission(addr);
-        wire->write(0x00);
-        if (wire->endTransmission(false) == 0 && wire->requestFrom(addr, static_cast<uint8_t>(1)) == 1) {
-            const uint8_t statusByte = static_cast<uint8_t>(wire->read());
-            const uint8_t lowNibble = statusByte & 0x0F;
-            if (lowNibble == 0x06 || lowNibble == 0x07) {
-                *guessedCtrl = OledController::SH1106;
-            }
-        }
     }
     return true;
 }
@@ -193,12 +184,12 @@ bool DisplayDriver::initOled(const PinConfig& pins) {
     _oledAddr = foundAddr;
     _detectedOled = (_oledControllerPref == OledController::AUTO) ? guessed : _oledControllerPref;
 
-    const uint8_t scl = static_cast<uint8_t>(pins.i2cScl);
-    const uint8_t sda = static_cast<uint8_t>(pins.i2cSda);
+    // BusManager already initialized Wire with (pins.i2cSda, pins.i2cScl, freq);
+    // pass U8X8_PIN_NONE for clock/data so U8g2 does not call pinMode() and detach periman.
     if (_detectedOled == OledController::SH1106) {
-        _impl->u8g2 = new U8G2_SH1106_128X64_NONAME_F_HW_I2C(U8G2_R0, U8X8_PIN_NONE, scl, sda);
+        _impl->u8g2 = new U8G2_SH1106_128X64_NONAME_F_HW_I2C(U8G2_R0);
     } else {
-        _impl->u8g2 = new U8G2_SSD1306_128X64_NONAME_F_HW_I2C(U8G2_R0, U8X8_PIN_NONE, scl, sda);
+        _impl->u8g2 = new U8G2_SSD1306_128X64_NONAME_F_HW_I2C(U8G2_R0);
     }
 
     if (_impl->u8g2 == nullptr) {
@@ -207,17 +198,18 @@ bool DisplayDriver::initOled(const PinConfig& pins) {
 
     _impl->u8g2->setI2CAddress(static_cast<uint8_t>(foundAddr << 1));
     _impl->u8g2->setBusClock(_bus->i2cFreqHz());
-    if (!_impl->u8g2->begin()) {
-        delete _impl->u8g2;
-        _impl->u8g2 = nullptr;
-        return false;
-    }
+    _impl->u8g2->initDisplay();
+    _impl->u8g2->clearDisplay();
+    _impl->u8g2->setPowerSave(0);
 
     _impl->u8g2->setFont(u8g2_font_6x10_tf);
     _impl->u8g2->setFontPosTop();
     _impl->u8g2->setDrawColor(1);
     _impl->u8g2->clearBuffer();
-    _impl->u8g2->sendBuffer();
+    wire->beginTransmission(_oledAddr);
+    if (wire->endTransmission(true) == 0) {
+        _impl->u8g2->sendBuffer();
+    }
     return true;
 #else
     (void)pins;
@@ -503,6 +495,70 @@ void DisplayDriver::drawXbm(int16_t x, int16_t y, int16_t w, int16_t h, const ui
 #endif
 }
 
+void DisplayDriver::drawXbmScaled(int16_t dstX, int16_t dstY, int16_t dstW, int16_t dstH,
+                                  int16_t srcW, int16_t srcH, const uint8_t* progmemXbm, uint16_t color) {
+    if (progmemXbm == nullptr || dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0) {
+        return;
+    }
+    if (dstW == srcW && dstH == srcH) {
+        drawXbm(dstX, dstY, srcW, srcH, progmemXbm, color);
+        return;
+    }
+#if !defined(UNIT_TEST) && defined(ARDUINO)
+    if (_impl == nullptr) {
+        return;
+    }
+    const int32_t bpr = (static_cast<int32_t>(srcW) + 7) / 8;
+    const uint8_t oledColor = (color == 0) ? 0 : 1;
+    if (_oledConnected && _impl->u8g2 != nullptr) {
+        _impl->u8g2->setDrawColor(oledColor);
+    }
+
+    for (int32_t sy = 0; sy < srcH; ++sy) {
+        const int32_t y0 = (sy * dstH) / srcH;
+        const int32_t y1 = ((sy + 1) * dstH) / srcH;
+        const int32_t boxH = (y1 > y0) ? (y1 - y0) : 1;
+        const uint8_t* rowPtr = progmemXbm + sy * bpr;
+
+        int32_t runStartX = -1;
+        for (int32_t sx = 0; sx <= srcW; ++sx) {
+            bool on = false;
+            if (sx < srcW) {
+                const uint8_t b = pgm_read_byte(&rowPtr[sx >> 3]);
+                on = ((b >> (sx & 7)) & 1U) != 0U;
+            }
+            if (on && runStartX < 0) {
+                runStartX = sx;
+            } else if (!on && runStartX >= 0) {
+                const int32_t x0 = (runStartX * dstW) / srcW;
+                const int32_t x1 = (sx * dstW) / srcW;
+                const int32_t boxW = (x1 > x0) ? (x1 - x0) : 1;
+                if (_oledConnected && _impl->u8g2 != nullptr) {
+                    _impl->u8g2->drawBox(static_cast<u8g2_uint_t>(dstX + x0),
+                                         static_cast<u8g2_uint_t>(dstY + y0),
+                                         static_cast<u8g2_uint_t>(boxW),
+                                         static_cast<u8g2_uint_t>(boxH));
+                }
+                if (_tftConnected && _impl->sprite != nullptr) {
+                    _impl->sprite->fillRect(static_cast<int32_t>(dstX) + x0,
+                                            static_cast<int32_t>(dstY) + y0,
+                                            boxW, boxH, color);
+                }
+                runStartX = -1;
+            }
+        }
+    }
+
+    if (_oledConnected && _impl->u8g2 != nullptr) {
+        _impl->u8g2->setDrawColor(1);
+    }
+#else
+    (void)dstX;
+    (void)dstY;
+    (void)color;
+#endif
+}
+
 void DisplayDriver::sendBuffer() {
 #if !defined(UNIT_TEST) && defined(ARDUINO)
     if (_impl == nullptr || _bus == nullptr) {
@@ -511,6 +567,13 @@ void DisplayDriver::sendBuffer() {
     if (_oledConnected && _impl->u8g2 != nullptr) {
         BusLock lock(*_bus, BusId::I2C0_WIRE, SentinelConfig::BUS_MUTEX_TIMEOUT_MS);
         if (lock) {
+            TwoWire* wire = _bus->i2c0();
+            if (wire != nullptr && _oledAddr != 0) {
+                wire->beginTransmission(_oledAddr);
+                if (wire->endTransmission(true) != 0) {
+                    return;
+                }
+            }
             _impl->u8g2->sendBuffer();
         }
     }
@@ -529,6 +592,13 @@ void DisplayDriver::setBacklight(uint8_t level) {
     if (_oledConnected && _impl != nullptr && _impl->u8g2 != nullptr && _bus != nullptr) {
         BusLock lock(*_bus, BusId::I2C0_WIRE, SentinelConfig::BUS_MUTEX_TIMEOUT_MS);
         if (lock) {
+            TwoWire* wire = _bus->i2c0();
+            if (wire != nullptr && _oledAddr != 0) {
+                wire->beginTransmission(_oledAddr);
+                if (wire->endTransmission(true) != 0) {
+                    return;
+                }
+            }
             _impl->u8g2->setPowerSave(level == 0 ? 1 : 0);
             if (level > 0) {
                 _impl->u8g2->setContrast(level);

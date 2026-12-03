@@ -142,7 +142,7 @@ bool SubGhzModule::saveLastCapture(char* outPath, size_t outPathLen) {
     char text[512] = {};
     int pos = snprintf(text, sizeof(text),
                        "Filetype: Flipper SubGhz RAW File\nVersion: 1\nFrequency: %lu\nPreset: FuriHalSubGhzPresetOok650Async\n"
-                       "Protocol: SentinelPacket\nRSSI: %.1f\nDataHex:",
+                       "Protocol: BoboPacket\nRSSI: %.1f\nDataHex:",
                        static_cast<unsigned long>(_lastCapture.frequencyHz),
                        static_cast<double>(_lastCapture.rssiDbm));
     if (pos < 0) {

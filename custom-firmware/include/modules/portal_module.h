@@ -66,7 +66,7 @@ class PortalModule final : public IModule {
     bool _connected = false;
     bool _active = false;
     int32_t _lastError = 0;
-    char _ssid[33] = "Sentinel-Guest";
+    char _ssid[33] = "BOBO-Guest";
     char _templates[MAX_TEMPLATES][64] = {};
     size_t _templateCount = 0;
     size_t _selectedTemplate = 0;

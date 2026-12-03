@@ -29,6 +29,9 @@ struct FirmwareConfig {
     ModuleEnableConfig modules = ModuleEnableConfig::defaults();
     uint32_t i2cFreqHz = SentinelConfig::I2C0_DEFAULT_FREQ_HZ;
     uint32_t webUiIdleOffMs = SentinelConfig::WEBUI_IDLE_OFF_MS;
+    uint16_t sleepTimeoutSec = SentinelConfig::DEFAULT_SLEEP_TIMEOUT_SEC;
+    uint8_t displayBrightness = SentinelConfig::DEFAULT_DISPLAY_BRIGHTNESS;
+    bool rgbLedEnabled = SentinelConfig::DEFAULT_RGB_LED_ENABLED;
 
     static FirmwareConfig defaults();
 };
@@ -77,6 +80,9 @@ class ConfigManager {
     const ModuleEnableConfig& modules() const;
     uint32_t i2cFreqHz() const;
     uint32_t webUiIdleOffMs() const;
+    uint16_t sleepTimeoutSec() const;
+    uint8_t displayBrightness() const;
+    bool rgbLedEnabled() const;
 
     PinValidationResult setPinConfig(const PinConfig& newPins);
     PinValidationResult setPins(const PinConfig& newPins);
@@ -86,6 +92,9 @@ class ConfigManager {
     bool setModuleEnabled(const char* moduleId, bool enabled);
     bool isModuleEnabled(const char* moduleId) const;
     bool setI2cFreqHz(uint32_t freqHz);
+    bool setSleepTimeoutSec(uint16_t seconds);
+    bool setDisplayBrightness(uint8_t level);
+    bool setRgbLedEnabled(bool enabled);
 
     std::string toJson() const;
     bool fromJson(const std::string& json);

@@ -1,6 +1,8 @@
 #include "ui/web_ui_server.h"
+#include "psram_allocator.h"
 
 #include <cctype>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -49,1062 +51,314 @@ const char kFallbackIndexHtml[] PROGMEM = R"SENTINEL_UI(<!DOCTYPE html>
 <html lang="en" data-theme="cyan">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sentinel-S3 | Flipper &amp; Bruce Control Deck</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>BOBO-S3</title>
 <style>
 :root{
-  --bg:#070b10;--surface:#0f1620;--elevated:#151f2d;--input:#090e15;
-  --text:#e6edf5;--text2:#a5b4c7;--muted:#76879c;--border:#212e3f;--border2:#31445c;
-  --accent:#22d3ee;--accent2:#0891b2;--accent-soft:rgba(34,211,238,.13);
-  --ok:#22c55e;--warn:#f59e0b;--danger:#ef4444;
-  --oled-bg:#041318;--oled-fg:#22d3ee;--oled-dim:#0c3844;--oled-inv-bg:#22d3ee;--oled-inv-fg:#031216;
-  --bezel:#141b24;--bezel-edge:#273549;
+  --bg:#060a0f;--bezel:#101720;--edge:#223042;--text:#e6edf5;--muted:#7f90a6;
+  --accent:#22d3ee;--oled-bg:#041318;--oled-fg:#22d3ee;--oled-dim:#0c3844;
+  --oled-inv-bg:#22d3ee;--oled-inv-fg:#031216;--ok:#22c55e;--warn:#f59e0b;
   --sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
-  --r:10px;
 }
 html[data-theme="flipper"]{
-  --accent:#ff8200;--accent2:#d96c00;--accent-soft:rgba(255,130,0,.15);
-  --oled-bg:#ff8200;--oled-fg:#120800;--oled-dim:#9e4e00;--oled-inv-bg:#120800;--oled-inv-fg:#ff8200;
-  --bezel:#1d1610;--bezel-edge:#47311a;
+  --accent:#ff8200;--oled-bg:#ff8200;--oled-fg:#120800;--oled-dim:#8f4700;
+  --oled-inv-bg:#120800;--oled-inv-fg:#ff8200;--bezel:#1c150e;--edge:#422d18;
 }
 html[data-theme="bruce"]{
-  --accent:#02de02;--accent2:#00a800;--accent-soft:rgba(2,222,2,.14);
-  --oled-bg:#021104;--oled-fg:#02de02;--oled-dim:#0a4010;--oled-inv-bg:#02de02;--oled-inv-fg:#021104;
-  --bezel:#0e1710;--bezel-edge:#1f3d23;
+  --accent:#02de02;--oled-bg:#021104;--oled-fg:#02de02;--oled-dim:#0a4010;
+  --oled-inv-bg:#02de02;--oled-inv-fg:#021104;--bezel:#0d160f;--edge:#1f3d23;
 }
 *,*::before,*::after{box-sizing:border-box}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.45;-webkit-font-smoothing:antialiased}
-button,input,select,textarea{font:inherit;color:inherit}
-.wrap{max-width:1360px;margin:0 auto;padding:14px}
-.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);margin-bottom:12px}
-.brand{display:flex;align-items:center;gap:10px}
-.brand svg{width:28px;height:28px;color:var(--accent);flex-shrink:0}
-.brand h1{margin:0;font-size:1.08rem;font-weight:750;letter-spacing:.04em}
-.sub{font-size:.76rem;color:var(--text2);font-family:var(--mono)}
-.hdr-right{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.theme-sw{display:inline-flex;background:var(--input);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px}
-.th-btn{border:0;background:transparent;color:var(--text2);font-size:.73rem;font-weight:650;padding:4px 10px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
-.th-btn.active{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
-.th-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:.74rem;font-weight:650;background:var(--elevated);border:1px solid var(--border);color:var(--text2);font-family:var(--mono)}
-.pill.live{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
-.pill.ok{border-color:rgba(34,197,94,.45);color:#86efac}
-.pill.warn{border-color:rgba(245,158,11,.45);color:#fde68a}
-.pill.err{border-color:rgba(239,68,68,.5);color:#fca5a5}
-.dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
-.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px}
-.tab{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:var(--r);border:1px solid var(--border);background:var(--surface);color:var(--text2);font-size:.83rem;font-weight:650;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
-.tab svg{width:16px;height:16px;flex-shrink:0}
-.tab:hover{border-color:var(--border2);color:var(--text)}
-.tab.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.view{display:none;min-width:0;max-width:100%}.view.active{display:block}
-.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;min-width:0;max-width:100%}
-.panel+.panel{margin-top:14px}
-.phead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;padding-bottom:9px;border-bottom:1px solid var(--border)}
-.ptitle{display:flex;align-items:center;gap:8px;margin:0;font-size:.95rem;font-weight:700}
-.ptitle svg{width:18px;height:18px;color:var(--accent)}
-.cockpit-grid{display:grid;grid-template-columns:1fr;gap:14px}
-.cockpit-grid>div{min-width:0;max-width:100%}
-@media(min-width:980px){.cockpit-grid{grid-template-columns:430px 1fr}}
-.bezel{background:var(--bezel);border:2px solid var(--bezel-edge);border-radius:16px;padding:14px;box-shadow:0 12px 28px rgba(0,0,0,.45)}
-.bezel-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-.bezel-brand{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:.76rem;font-weight:700;letter-spacing:.08em;color:var(--text2)}
-.led-ind{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
-.seg{display:inline-flex;background:var(--input);border:1px solid var(--border);border-radius:7px;padding:2px;gap:2px}
-.seg button{border:0;background:transparent;color:var(--text2);font-size:.72rem;font-weight:650;padding:4px 9px;border-radius:5px;cursor:pointer}
-.seg button.active{background:var(--accent);color:#041016}
-.oled-frame{background:var(--oled-bg);border:2px solid var(--oled-dim);border-radius:10px;padding:10px;min-height:210px;display:flex;flex-direction:column;justify-content:space-between;color:var(--oled-fg);font-family:var(--mono);box-shadow:inset 0 0 18px rgba(0,0,0,.35)}
-.oled-hdr{display:flex;justify-content:space-between;align-items:center;font-size:.78rem;font-weight:700;padding-bottom:5px;border-bottom:1px solid var(--oled-fg);margin-bottom:8px}
-.oled-split{display:flex;align-items:center;gap:12px;flex:1}
-.oled-canvas{width:128px;height:96px;image-rendering:pixelated;border-radius:4px;flex-shrink:0}
-.oled-hud{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;font-size:.77rem}
-.oled-tag{display:inline-block;align-self:flex-start;background:var(--oled-inv-bg);color:var(--oled-inv-fg);padding:2px 6px;border-radius:3px;font-weight:800;font-size:.76rem}
-.oled-lines{display:flex;flex-direction:column;gap:3px;flex:1}
-.oled-row{padding:2px 6px;border-radius:3px;font-size:.77rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.oled-row.sel{background:var(--oled-inv-bg);color:var(--oled-inv-fg);font-weight:750}
-.oled-fb{margin-top:6px;padding:2px 6px;border-radius:3px;background:var(--oled-inv-bg);color:var(--oled-inv-fg);font-size:.72rem;font-weight:700}
-.dpad-deck{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px;padding:12px;background:var(--input);border:1px solid var(--border);border-radius:12px}
-.dpad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,44px);gap:5px;place-items:center}
-.dp-btn{width:48px;height:44px;border-radius:9px;border:1px solid var(--border2);background:var(--elevated);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700;font-size:.72rem;transition:transform .08s,border-color .15s,background .15s}
-.dp-btn:hover{border-color:var(--accent);color:var(--accent)}
-.dp-btn:active{transform:scale(.95);background:var(--accent-soft)}
-.dp-ok{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-family:var(--mono)}
-.dp-btn svg{width:18px;height:18px}
-.dpad-side{display:flex;flex-direction:column;gap:8px;flex:1}
-.side-act{display:flex;align-items:center;justify-content:center;gap:6px;height:42px;border-radius:9px;border:1px solid var(--border2);background:var(--elevated);color:var(--text);font-size:.78rem;font-weight:700;cursor:pointer}
-.side-act:hover{border-color:var(--accent);color:var(--accent)}
-.kbd-hint{font-size:.7rem;color:var(--muted);font-family:var(--mono);text-align:center}
-.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px}
-.stat{background:var(--elevated);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px}
-.stat-k{font-size:.69rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700}
-.stat-v{font-size:1rem;font-weight:750;font-family:var(--mono);margin-top:3px}
-.meter{height:5px;background:var(--input);border-radius:999px;overflow:hidden;margin-top:6px;border:1px solid var(--border)}
-.meter>i{display:block;height:100%;background:var(--accent);width:0%;transition:width .25s}
-.mod-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
-.mcard{background:var(--elevated);border:1px solid var(--border);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:8px}
-.mcard.busy{border-color:var(--accent)}
-.mtop{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
-.mname{font-weight:700;font-size:.92rem}
-.mid{font-family:var(--mono);font-size:.73rem;color:var(--muted)}
-.msum{font-family:var(--mono);font-size:.77rem;color:var(--text2);word-break:break-word}
-.acts{display:flex;flex-wrap:wrap;gap:6px}
-.cmdrow{display:flex;gap:6px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:5px 11px;border-radius:7px;border:1px solid var(--border2);background:var(--input);color:var(--text);font-size:.79rem;font-weight:650;cursor:pointer;transition:border-color .15s,background .15s}
-.btn:hover{border-color:var(--accent);background:var(--elevated)}
-.btn svg{width:14px;height:14px;flex-shrink:0}
-.btn-p{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.btn-p:hover{background:var(--accent);color:#041016}
-.btn-d{border-color:rgba(239,68,68,.55);color:#fca5a5}
-.btn-d:hover{background:rgba(239,68,68,.16)}
-.btn-sm{min-height:29px;padding:3px 9px;font-size:.74rem}
-.inp{background:var(--input);border:1px solid var(--border2);border-radius:7px;padding:6px 10px;font-size:.8rem;font-family:var(--mono);color:var(--text);min-height:34px;width:100%}
-.inp:focus-visible,.btn:focus-visible,.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.console{background:var(--input);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;font-family:var(--mono);font-size:.77rem;color:#cbd5e1;min-height:95px;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word}
-.term-out{min-height:300px;max-height:460px;font-size:.8rem;line-height:1.5}
-.term-bar{display:flex;align-items:center;gap:8px;margin-top:10px}
-.term-prompt{font-family:var(--mono);font-weight:700;color:var(--accent);font-size:.85rem;white-space:nowrap}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.chip{padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:var(--elevated);color:var(--text2);font-size:.74rem;font-family:var(--mono);cursor:pointer}
-.chip:hover,.chip.active{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
-.studio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.sc-card{background:var(--elevated);border:1px solid var(--border);border-radius:var(--r);padding:11px;display:flex;flex-direction:column;gap:8px}
-.sc-card.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.sc-view{background:#04090e;border:1px solid var(--border2);border-radius:8px;padding:8px;display:flex;justify-content:center;align-items:center}
-.sc-canvas{width:128px;height:96px;image-rendering:pixelated}
-.sc-meta{display:flex;justify-content:space-between;align-items:center;gap:6px}
-.drives{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-bottom:12px}
-.drive{background:var(--elevated);border:1px solid var(--border);border-radius:var(--r);padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
-.drive.active{border-color:var(--accent);background:var(--accent-soft)}
-.fs-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-family:var(--mono);font-size:.8rem}
-.crumbs button{border:1px solid var(--border);background:var(--elevated);color:var(--text2);padding:3px 8px;border-radius:5px;cursor:pointer}
-.crumbs button:hover{border-color:var(--accent);color:var(--accent)}
-.tbl-wrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:.81rem}
-th,td{text-align:left;padding:8px;border-bottom:1px solid var(--border)}
-th{color:var(--muted);font-size:.71rem;text-transform:uppercase;letter-spacing:.04em}
-td.mono{font-family:var(--mono)}
-.fname{display:inline-flex;align-items:center;gap:7px;cursor:pointer;color:var(--text);font-weight:600}
-.fname:hover{color:var(--accent)}
-.fname svg{width:15px;height:15px;color:var(--accent);flex-shrink:0}
-.trow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border-bottom:1px solid var(--border)}
-.trow:last-child{border-bottom:none}
-.guard-box{padding:10px 12px;border-radius:var(--r);border:1px solid rgba(245,158,11,.35);background:rgba(245,158,11,.08);color:#fde68a;font-size:.79rem;margin-bottom:10px}
-.toast{margin:8px 0;padding:8px 10px;border-radius:7px;font-size:.79rem;font-family:var(--mono);display:none}
-.toast.show{display:block}
-.toast.ok{background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.4);color:#86efac}
-.toast.err{background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.45);color:#fca5a5}
-.empty{padding:18px;text-align:center;color:var(--text2);border:1px dashed var(--border2);border-radius:var(--r);font-size:.84rem}
-.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
-.modal-bg.open{display:flex}
-.modal{width:100%;max-width:740px;background:var(--surface);border:1px solid var(--border2);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,.6)}
-.modal textarea{min-height:280px;resize:vertical;line-height:1.45}
-.modal-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
-@media(max-width:640px){
-  .wrap{padding:10px}
-  .panel{padding:11px}
-  .dpad-deck{flex-wrap:wrap;gap:10px;padding:10px}
-  .pin-tbl thead,.file-tbl thead{display:none}
-  .pin-tbl,.pin-tbl tbody,.file-tbl,.file-tbl tbody{display:block;width:100%}
-  .pin-tbl tr,.file-tbl tr{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
-  .pin-tbl td,.file-tbl td{border:0;padding:0;min-width:0}
-  .pin-tbl td:nth-child(1){grid-row:1;grid-column:1;font-weight:700}
-  .pin-tbl td:nth-child(3){grid-row:1;grid-column:2;justify-self:end}
-  .pin-tbl td:nth-child(2){grid-row:2;grid-column:1/-1;font-size:.74rem;word-break:break-word}
-  .pin-tbl td:nth-child(4){grid-row:3;grid-column:1;justify-self:start}
-  .pin-tbl td:nth-child(5){grid-row:3;grid-column:2;justify-self:end}
-  .file-tbl td:nth-child(1){grid-row:1;grid-column:1;word-break:break-word}
-  .file-tbl td:nth-child(2){display:none}
-  .file-tbl td:nth-child(3){grid-row:1;grid-column:2;justify-self:end;color:var(--text2);font-size:.74rem}
-  .file-tbl td:nth-child(4){grid-row:2;grid-column:1/-1}
-  .file-tbl td[colspan],.pin-tbl td[colspan]{display:block;grid-row:1;grid-column:1/-1}
+html,body{
+  margin:0;padding:12px;min-height:100vh;background:var(--bg);color:var(--text);
+  font-family:var(--sans);display:flex;align-items:center;justify-content:center;
 }
-@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.device{
+  width:min(100%,520px);background:var(--bezel);border:1px solid var(--edge);
+  border-radius:18px;padding:14px;box-shadow:0 20px 50px rgba(0,0,0,.6);
+}
+.hdr{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-bottom:10px;font-family:var(--mono);font-size:.76rem;color:var(--muted);
+}
+.brand{display:flex;align-items:center;gap:8px;color:var(--text);font-weight:750;letter-spacing:.05em}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn);display:inline-block}
+.dot.live{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dots{display:flex;align-items:center;gap:6px}
+.th-dot{
+  width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.22);
+  cursor:pointer;padding:0;background:transparent;
+}
+.th-dot.active{border-color:#fff;transform:scale(1.12)}
+.oled{
+  position:relative;aspect-ratio:2/1;width:100%;background:var(--oled-bg);
+  border:2px solid var(--edge);border-radius:10px;overflow:hidden;
+  display:flex;flex-direction:column;color:var(--oled-fg);font-family:var(--mono);
+  box-shadow:inset 0 0 24px rgba(0,0,0,.35);
+}
+.oled.is-home .menu-view{display:none}
+.oled:not(.is-home) .home-view{display:none}
+.home-view{width:100%;height:100%;display:flex;cursor:pointer}
+.home-cv{width:100%;height:100%;display:block;image-rendering:pixelated}
+.menu-view{
+  flex:1;display:flex;flex-direction:column;justify-content:space-between;
+  padding:8px 10px;min-height:0;
+}
+.oled-top{
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+  padding-bottom:4px;border-bottom:1px solid var(--oled-dim);
+  font-size:.82rem;font-weight:750;
+}
+.oled-body{
+  flex:1;display:grid;grid-template-columns:1fr auto;gap:8px;
+  align-items:center;min-height:0;padding:4px 0;
+}
+.oled-lines{display:flex;flex-direction:column;gap:3px;min-width:0}
+.oled-row{
+  font-size:.84rem;line-height:1.25;padding:2px 6px;border-radius:4px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.oled-row.sel{background:var(--oled-inv-bg);color:var(--oled-inv-fg);font-weight:750}
+.side-cv{
+  width:112px;height:84px;border-radius:6px;image-rendering:pixelated;
+  background:var(--oled-bg);flex-shrink:0;
+}
+.oled-fb{
+  position:absolute;left:0;right:0;bottom:0;padding:3px 8px;
+  font-size:.76rem;font-weight:700;background:var(--oled-inv-bg);
+  color:var(--oled-inv-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.controls{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{
+  appearance:none;border:1px solid var(--edge);background:#17202c;color:var(--text);
+  border-radius:10px;padding:12px 10px;font-family:var(--mono);font-size:.84rem;
+  font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  gap:6px;user-select:none;-webkit-tap-highlight-color:transparent;
+  transition:transform .06s ease,border-color .12s ease;
+}
+.btn:active{transform:scale(.97);border-color:var(--accent)}
+.btn-ok{border-color:var(--accent);color:var(--accent)}
+@media(max-width:440px){
+  .side-cv{width:88px;height:66px}
+  .oled-row{font-size:.76rem}
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="topbar">
+<main class="device">
+  <header class="hdr">
     <div class="brand">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/><circle cx="9.5" cy="11" r="1.2"/><circle cx="14.5" cy="11" r="1.2"/><path d="M10.5 14.5l1.5 1.5 1.5-1.5"/></svg>
-      <div>
-        <h1>SENTINEL-S3</h1>
-        <div class="sub" id="hwLine">ESP32-S3 N16R8 | Initializing...</div>
-      </div>
+      <span class="dot" id="wsDot"></span>
+      <span>BOBO-S3</span>
+      <span id="stateTag">BOBO IDLE</span>
     </div>
-    <div class="hdr-right">
-      <div class="theme-sw" role="group" aria-label="Color Theme">
-        <button class="th-btn active" data-th="cyan" type="button" onclick="setTheme('cyan')"><span class="th-dot" style="background:#22d3ee"></span>Cyan</button>
-        <button class="th-btn" data-th="flipper" type="button" onclick="setTheme('flipper')"><span class="th-dot" style="background:#ff8200"></span>Flipper</button>
-        <button class="th-btn" data-th="bruce" type="button" onclick="setTheme('bruce')"><span class="th-dot" style="background:#02de02"></span>Bruce</button>
-      </div>
-      <span class="pill live" id="mascotBadge"><span class="dot"></span><span id="mascotText">SENTI IDLE</span></span>
-      <span class="pill" id="wsBadge"><span class="dot"></span><span id="wsText">WS: CONNECTING</span></span>
-      <span class="pill" id="clientBadge">CLIENTS: 0 | AUTO-OFF</span>
+    <div class="dots" role="group" aria-label="OLED Theme">
+      <button class="th-dot active" data-th="cyan" type="button" style="background:#22d3ee" title="Cyan" onclick="setTheme('cyan')"></button>
+      <button class="th-dot" data-th="flipper" type="button" style="background:#ff8200" title="Flipper" onclick="setTheme('flipper')"></button>
+      <button class="th-dot" data-th="bruce" type="button" style="background:#02de02" title="Bruce" onclick="setTheme('bruce')"></button>
     </div>
   </header>
 
-  <nav class="tabs" aria-label="Primary Workspaces">
-    <button class="tab active" data-tab="cockpit" type="button" onclick="switchTab('cockpit')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
-      Cockpit
-    </button>
-    <button class="tab" data-tab="modules" type="button" onclick="switchTab('modules')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-      Modules
-    </button>
-    <button class="tab" data-tab="studio" type="button" onclick="switchTab('studio')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="9.5" cy="10" r="1"/><circle cx="14.5" cy="10" r="1"/><path d="M9 15h6"/></svg>
-      Senti Studio
-    </button>
-    <button class="tab" data-tab="files" type="button" onclick="switchTab('files')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-      File Manager
-    </button>
-    <button class="tab" data-tab="terminal" type="button" onclick="switchTab('terminal')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-      Terminal
-    </button>
-    <button class="tab" data-tab="pinout" type="button" onclick="switchTab('pinout')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
-      Pinout &amp; System
-    </button>
-  </nav>
-
-  <section id="tab-cockpit" class="view active">
-    <div class="cockpit-grid">
-      <div>
-        <div class="bezel">
-          <div class="bezel-top">
-            <div class="bezel-brand"><span class="led-ind"></span>VIRTUAL OLED</div>
-            <div class="seg" role="group" aria-label="Virtual Screen Mode">
-              <button id="modeSenti" class="active" type="button" onclick="setScreenMode('senti')">Senti Live</button>
-              <button id="modeMirror" type="button" onclick="setScreenMode('mirror')">Mirror Screen</button>
-            </div>
-          </div>
-
-          <div class="oled-frame" id="oledScreen">
-            <div class="oled-hdr">
-              <span id="oledTitle">SENTINEL</span>
-              <span id="oledTag">S3</span>
-            </div>
-            <div id="oledSentiView" class="oled-split">
-              <canvas id="bezelCanvas" class="oled-canvas" width="128" height="96"></canvas>
-              <div class="oled-hud">
-                <span class="oled-tag" id="oledStatusTag">SENTI IDLE</span>
-                <div id="oledModLine">MOD: 0/0</div>
-                <div id="oledWebLine">WEB: ON(0)</div>
-                <div id="oledPsrLine">PSR: --</div>
-              </div>
-            </div>
-            <div id="oledMirrorView" style="display:none;flex:1;flex-direction:column;justify-content:space-between">
-              <div id="mirrorSplit" class="oled-split" style="display:none">
-                <canvas id="mirrorCanvas" class="oled-canvas" width="128" height="96"></canvas>
-                <div id="mirrorSplitLines" class="oled-lines"></div>
-              </div>
-              <div id="mirrorFullLines" class="oled-lines"></div>
-            </div>
-            <div class="oled-fb" id="oledFeedback" style="display:none"></div>
-          </div>
-
-          <div class="dpad-deck">
-            <div class="dpad" aria-label="Device D-Pad">
-              <span></span>
-              <button class="dp-btn" type="button" title="UP (ArrowUp)" aria-label="D-Pad Up" onclick="sendNav('up')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"/></svg>
-              </button>
-              <span></span>
-              <button class="dp-btn" type="button" title="LEFT / BACK (ArrowLeft or Esc)" aria-label="D-Pad Back" onclick="sendNav('back')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-              </button>
-              <button class="dp-btn dp-ok" type="button" title="SELECT (Enter)" aria-label="D-Pad Select" onclick="sendNav('select')">OK</button>
-              <button class="dp-btn" type="button" title="RIGHT / OK (ArrowRight)" aria-label="D-Pad Right Select" onclick="sendNav('select')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-              </button>
-              <span></span>
-              <button class="dp-btn" type="button" title="DOWN (ArrowDown)" aria-label="D-Pad Down" onclick="sendNav('down')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-              </button>
-              <span></span>
-            </div>
-            <div class="dpad-side">
-              <button class="side-act" type="button" onclick="sendNav('back')">LEFT / BACK</button>
-              <button class="side-act" type="button" onclick="sendNav('long_select')">LONG PRESS</button>
-              <div class="kbd-hint">Keys: Arrows / Enter / Esc</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel" style="margin-top:12px">
-          <div class="phead">
-            <h3 class="ptitle">Quick Senti State</h3>
-            <button class="btn btn-sm btn-p" type="button" onclick="playMascotAuto()">Auto Mode</button>
-          </div>
-          <div class="chips" id="quickScChips"></div>
-        </div>
+  <section class="oled is-home" id="oled">
+    <div class="home-view" onclick="sendNav('select')" title="Click to open menu">
+      <canvas class="home-cv" id="homeCv" width="384" height="192"></canvas>
+    </div>
+    <div class="menu-view">
+      <div class="oled-top">
+        <span id="mTitle">MENU</span>
+        <span id="mTag"></span>
       </div>
-
-      <div>
-        <div class="stats-grid" aria-label="System Telemetry">
-          <div class="stat"><div class="stat-k">Visible Modules</div><div class="stat-v" id="statMods">0 / 0</div></div>
-          <div class="stat"><div class="stat-k">PSRAM Free</div><div class="stat-v" id="statPsram">--</div><div class="meter"><i id="barPsram"></i></div></div>
-          <div class="stat"><div class="stat-k">Heap Free</div><div class="stat-v" id="statHeap">--</div><div class="meter"><i id="barHeap"></i></div></div>
-          <div class="stat"><div class="stat-k">Battery</div><div class="stat-v" id="statBat">--</div></div>
-          <div class="stat"><div class="stat-k">Buses (S2/S3/I2C)</div><div class="stat-v" id="statBus">--</div></div>
-          <div class="stat"><div class="stat-k">Lifecycle R5</div><div class="stat-v" id="statLife">0-CLIENT OFF</div></div>
-        </div>
-
-        <div class="panel">
-          <div class="phead">
-            <h2 class="ptitle">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              Quick Active Modules
-            </h2>
-            <div style="display:flex;gap:6px">
-              <button class="btn btn-sm" type="button" onclick="switchTab('modules')">All Modules</button>
-              <button class="btn btn-sm" type="button" onclick="refreshAll()">Refresh</button>
-            </div>
-          </div>
-          <div id="quickMods" class="mod-grid"></div>
-        </div>
-
-        <div class="panel">
-          <div class="phead">
-            <h2 class="ptitle">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-              Activity Log
-            </h2>
-            <button class="btn btn-sm" type="button" onclick="clearLog()">Clear</button>
-          </div>
-          <div class="console" id="logBox">Sentinel-S3 Web Control Deck ready.</div>
-        </div>
+      <div class="oled-body">
+        <div class="oled-lines" id="mLines"></div>
+        <canvas class="side-cv" id="sideCv" width="128" height="96"></canvas>
       </div>
     </div>
+    <div class="oled-fb" id="fbBar" style="display:none"></div>
   </section>
 
-  <section id="tab-modules" class="view">
-    <div class="panel">
-      <div class="phead">
-        <h2 class="ptitle">Connected &amp; Enabled Modules</h2>
-        <button class="btn btn-sm" type="button" onclick="refreshAll()">Refresh</button>
-      </div>
-      <div id="activeMods" class="mod-grid"></div>
+  <section class="controls" aria-label="Device Navigation">
+    <div class="row3">
+      <button class="btn" type="button" onclick="sendNav('up')">&#9650; UP</button>
+      <button class="btn btn-ok" type="button" onclick="sendNav('select')">&#9679; OK</button>
+      <button class="btn" type="button" onclick="sendNav('down')">&#9660; DOWN</button>
     </div>
-    <div class="panel">
-      <div class="phead">
-        <h2 class="ptitle">Module Enable / Disable Switchboard</h2>
-        <span class="sub">Persists to NVS &amp; LittleFS</span>
-      </div>
-      <div id="allModsList"></div>
+    <div class="row2">
+      <button class="btn" type="button" onclick="sendNav('back')">&#9664; BACK</button>
+      <button class="btn" type="button" onclick="sendNav('long_select')">&#9632; LONG PRESS</button>
     </div>
   </section>
-
-  <section id="tab-studio" class="view">
-    <div class="panel">
-      <div class="phead">
-        <h2 class="ptitle">Senti Studio (64x48 1-Bit Cyber-Owl)</h2>
-        <div style="display:flex;gap:8px;align-items:center">
-          <span class="pill" id="studioCount">13 Scenarios</span>
-          <button class="btn btn-sm btn-p" type="button" onclick="playMascotAuto()">Auto Mode</button>
-        </div>
-      </div>
-      <div id="studioGrid" class="studio-grid"></div>
-    </div>
-    <div class="panel">
-      <div class="phead">
-        <h2 class="ptitle">Custom Video / GIF / PNG Converter</h2>
-        <button class="btn btn-sm" type="button" onclick="copyCmdSnippet()">Copy Command</button>
-      </div>
-      <p class="sub" style="margin-top:0">Convert custom MP4 clips, animated GIFs, or PNG frames into 64x48 U8g2 PROGMEM headers using the workspace script:</p>
-      <pre class="console" id="convSnippet" style="min-height:auto">python custom-firmware/tools/video_to_mascot.py my_clip.mp4 --scenario CUSTOM_OWL --fps 8 --max-frames 8 --auto-invert -o custom-firmware/include/ui/custom_mascot.h</pre>
-    </div>
-  </section>
-
-  <section id="tab-files" class="view">
-    <div class="panel">
-      <div class="phead">
-        <h2 class="ptitle">Bruce File Manager</h2>
-        <div style="display:flex;gap:6px">
-          <button class="btn btn-sm" type="button" onclick="probeSdCard()">Probe SD</button>
-          <button class="btn btn-sm" type="button" onclick="refreshFsInfo().then(()=>loadDir(fsState.path))">Refresh</button>
-        </div>
-      </div>
-
-      <div class="drives">
-        <div class="drive active" id="drv-littlefs" onclick="selectDrive('littlefs')">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong>LittleFS (Internal Flash)</strong>
-            <span class="pill ok" id="lfsBadge">MOUNTED</span>
-          </div>
-          <div class="sub" id="lfsInfo">--</div>
-          <div class="meter"><i id="lfsBar"></i></div>
-        </div>
-        <div class="drive" id="drv-sd" onclick="selectDrive('sd')">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong>MicroSD (SPI2)</strong>
-            <span class="pill warn" id="sdBadge">ABSENT</span>
-          </div>
-          <div class="sub" id="sdInfo">--</div>
-          <div class="meter"><i id="sdBar"></i></div>
-        </div>
-      </div>
-
-      <div class="fs-bar">
-        <div class="crumbs" id="fsCrumbs"></div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px">
-          <button class="btn btn-sm" type="button" onclick="fsUp()">Up</button>
-          <button class="btn btn-sm btn-p" type="button" onclick="document.getElementById('uploadInp').click()">Upload File</button>
-          <input id="uploadInp" type="file" style="display:none" onchange="handleUpload(this)">
-          <button class="btn btn-sm" type="button" onclick="openNameModal('file')">New File</button>
-          <button class="btn btn-sm" type="button" onclick="openNameModal('dir')">New Folder</button>
-        </div>
-      </div>
-
-      <div class="toast" id="fsToast" role="status"></div>
-      <div class="tbl-wrap">
-        <table class="file-tbl">
-          <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Actions</th></tr></thead>
-          <tbody id="fsRows"></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section id="tab-terminal" class="view">
-    <div class="panel">
-      <div class="phead">
-        <h2 class="ptitle">Web Serial CLI Terminal</h2>
-        <button class="btn btn-sm" type="button" onclick="clearTerm()">Clear</button>
-      </div>
-      <div class="chips">
-        <button class="chip" type="button" onclick="runCli('help')">help</button>
-        <button class="chip" type="button" onclick="runCli('status')">status</button>
-        <button class="chip" type="button" onclick="runCli('modules')">modules</button>
-        <button class="chip" type="button" onclick="runCli('pins')">pins</button>
-        <button class="chip" type="button" onclick="runCli('mascot list')">mascot list</button>
-        <button class="chip" type="button" onclick="runCli('mascot auto')">mascot auto</button>
-        <button class="chip" type="button" onclick="runCli('save')">save</button>
-      </div>
-      <div class="console term-out" id="termOut">Sentinel-S3 Web Serial CLI connected. Type 'help' to list commands.
-</div>
-      <form class="term-bar" onsubmit="submitTerm(event)">
-        <span class="term-prompt">sentinel&gt;</span>
-        <input class="inp" id="termInp" aria-label="CLI command" autocomplete="off">
-        <button class="btn btn-p" type="submit">Send</button>
-      </form>
-    </div>
-  </section>
-
-  <section id="tab-pinout" class="view">
-    <div class="panel">
-      <div class="phead">
-        <h2 class="ptitle">ESP32-S3-WROOM-1 N16R8 Pinout &amp; System</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-sm btn-d" type="button" onclick="resetPins()">Reset Defaults</button>
-          <button class="btn btn-sm btn-d" type="button" onclick="confirmReboot()">Reboot ESP32-S3</button>
-        </div>
-      </div>
-      <div class="guard-box">
-        <strong>N16R8 Hardware Guardrails:</strong> Safe GPIO banks: <code>0-18, 21, 38-42, 47-48</code> (<code>-1</code> unassigned). Blocked: Internal Flash <code>26-32</code>, Octal OPI PSRAM <code>35-37</code>, PSRAM-adjacent <code>33-34</code>, Non-bonded <code>22-25</code>, Native USB <code>19-20</code>, Strapping <code>3, 45, 46</code>. <code>GPIO 0</code> is input-button only (<code>btnSel</code>).
-      </div>
-      <div class="toast" id="pinToast" role="status"></div>
-      <div class="tbl-wrap">
-        <table class="pin-tbl">
-          <thead><tr><th>Signal</th><th>Role</th><th>Safety</th><th>GPIO (-1..48)</th><th>Action</th></tr></thead>
-          <tbody id="pinRows"></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-</div>
-
-<div class="modal-bg" id="editorModal" role="dialog" aria-modal="true" aria-label="File Editor">
-  <div class="modal">
-    <div class="phead" style="margin-bottom:0">
-      <h3 class="ptitle" id="edTitle">Edit File</h3>
-      <button class="btn btn-sm" type="button" onclick="closeModal('editorModal')">Close</button>
-    </div>
-    <div class="sub" id="edWarn" style="display:none;color:#fde68a">File exceeds 32 KB preview cap; truncated read-only notice.</div>
-    <textarea class="inp" id="edBody" aria-label="File content"></textarea>
-    <div class="modal-foot">
-      <button class="btn" type="button" onclick="closeModal('editorModal')">Cancel</button>
-      <button class="btn btn-p" id="edSaveBtn" type="button" onclick="saveEditor(false)">Save</button>
-      <button class="btn btn-p" id="edSaveRunBtn" type="button" style="display:none" onclick="saveEditor(true)">Save &amp; Run</button>
-    </div>
-  </div>
-</div>
-
-<div class="modal-bg" id="promptModal" role="dialog" aria-modal="true" aria-label="Create Entry">
-  <div class="modal" style="max-width:460px">
-    <div class="phead" style="margin-bottom:0">
-      <h3 class="ptitle" id="prTitle">New Item</h3>
-      <button class="btn btn-sm" type="button" onclick="closeModal('promptModal')">Close</button>
-    </div>
-    <div class="sub" id="prSub">Enter path or name</div>
-    <input class="inp" id="prInp" aria-label="Entry name">
-    <div class="modal-foot">
-      <button class="btn" type="button" onclick="closeModal('promptModal')">Cancel</button>
-      <button class="btn btn-p" type="button" onclick="submitPrompt()">Confirm</button>
-    </div>
-  </div>
-</div>
+</main>
 
 <script>
-let ws=null,wsTimer=null,atlas=null,scList=[],curStatus=null,curScreen=null,screenMode='senti';
-let bezelScName='IDLE_CHILL',bezelFrame=0,bezelTickMs=0;
-const studioAnim={},termHist=[];let termHistIdx=-1;
-const fsState={fs:'littlefs',path:'/',info:null,entries:[],editPath:'',promptKind:'file'};
-const BLOCKED_GPIO=new Set([3,19,20,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,45,46]);
+const scCache={};
+const scPending={};
+let curSc='BOOT_SPLASH',curFrame=0,curOneShot=true,nextSc='IDLE_CHILL',lastTickMs=0;
+let lastHex='',curScreen=null,ws=null,wsLive=false;
 
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function log(m){const b=document.getElementById('logBox');const t=new Date().toLocaleTimeString();b.textContent='['+t+'] '+m+'\n'+b.textContent.slice(0,3000)}
-function clearLog(){document.getElementById('logBox').textContent=''}
-function showToast(id,ok,msg){const el=document.getElementById(id);el.className='toast show '+(ok?'ok':'err');el.textContent=msg}
-function fmtBytes(n){if(n==null)return '--';if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB'}
-
-function hexToRgb(h){
+function esc(s){
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function hexRgb(h){
   const s=h.trim().replace('#','');
   if(s.length===3)return [parseInt(s[0]+s[0],16),parseInt(s[1]+s[1],16),parseInt(s[2]+s[2],16)];
   return [parseInt(s.slice(0,2),16)||0,parseInt(s.slice(2,4),16)||0,parseInt(s.slice(4,6),16)||0];
 }
-function themeColors(){
+function oledPalette(){
   const cs=getComputedStyle(document.documentElement);
   return {
     fg:cs.getPropertyValue('--oled-fg').trim()||'#22d3ee',
-    bg:cs.getPropertyValue('--oled-bg').trim()||'#041318',
-    accent:cs.getPropertyValue('--accent').trim()||'#22d3ee'
+    bg:cs.getPropertyValue('--oled-bg').trim()||'#041318'
   };
+}
+function drawHex(cv,hex){
+  if(!cv||!hex||hex.length<768)return;
+  const pal=oledPalette(),fg=hexRgb(pal.fg),bg=hexRgb(pal.bg);
+  const w=64,h=48,ctx=cv.getContext('2d');
+  if(!cv._off){
+    cv._off=document.createElement('canvas');
+    cv._off.width=w;cv._off.height=h;
+    cv._octx=cv._off.getContext('2d');
+    cv._img=cv._octx.createImageData(w,h);
+  }
+  const d=cv._img.data;
+  for(let r=0;r<h;r++){
+    for(let c=0;c<8;c++){
+      const o=(r*8+c)*2,v=parseInt(hex.slice(o,o+2),16)||0;
+      for(let b=0;b<8;b++){
+        const on=(v>>b)&1,p=(r*w+c*8+b)*4,col=on?fg:bg;
+        d[p]=col[0];d[p+1]=col[1];d[p+2]=col[2];d[p+3]=255;
+      }
+    }
+  }
+  cv._octx.putImageData(cv._img,0,0);
+  ctx.imageSmoothingEnabled=false;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.drawImage(cv._off,0,0,cv.width,cv.height);
+}
+function paintFrame(hex){
+  if(!hex||hex.length<768)return;
+  lastHex=hex;
+  drawHex(document.getElementById('homeCv'),hex);
+  drawHex(document.getElementById('sideCv'),hex);
+}
+async function ensureScenario(name){
+  if(!name||scCache[name]||scPending[name])return;
+  scPending[name]=true;
+  try{
+    const r=await fetch('/api/mascot/scenario?name='+encodeURIComponent(name));
+    if(r.ok){
+      const d=await r.json();
+      if(d&&d.ok&&Array.isArray(d.frames)&&d.frames.length){
+        scCache[name]=d;
+      }
+    }
+  }catch(_){}
+  delete scPending[name];
+}
+function renderState(d){
+  if(!d)return;
+  if(d.screen)curScreen=d.screen;
+  if(d.mascot){
+    const m=d.mascot;
+    document.getElementById('stateTag').textContent=m.sleeping?'SLEEPING':(m.statusLine||m.scenario||'BOBO');
+    curOneShot=!!m.oneShot;
+    nextSc=m.nextScenario||'';
+    if(m.scenario&&m.scenario!==curSc){
+      curSc=m.scenario;
+      curFrame=m.frame||0;
+      lastTickMs=0;
+      ensureScenario(curSc);
+      if(nextSc)ensureScenario(nextSc);
+    }
+    const cached=scCache[curSc];
+    if(cached&&cached.frames&&cached.frames.length){
+      paintFrame(cached.frames[curFrame%cached.frames.length]);
+    }else if(m.frameHex){
+      paintFrame(m.frameHex);
+    }
+  }
+  const sc=curScreen;
+  const oled=document.getElementById('oled');
+  const fb=document.getElementById('fbBar');
+  const isHome=!sc||sc.screen==='HOME'||!sc.lines||sc.lines.length===0;
+  oled.classList.toggle('is-home',isHome);
+  fb.style.display=(sc&&sc.feedback)?'block':'none';
+  fb.textContent=(sc&&sc.feedback)||'';
+  if(!isHome&&sc){
+    document.getElementById('mTitle').textContent=sc.title||'MENU';
+    document.getElementById('mTag').textContent=sc.rightTag||'';
+    document.getElementById('mLines').innerHTML=(sc.lines||[]).map((ln,i)=>
+      `<div class="oled-row ${i===sc.selectedRow?'sel':''}">${esc(ln)}</div>`
+    ).join('');
+  }
+}
+function animTick(ts){
+  const cached=scCache[curSc];
+  if(cached&&cached.frames&&cached.frames.length){
+    const iv=Math.max(40,Math.floor(1000/(cached.fps||6)));
+    if(ts-lastTickMs>=iv){
+      lastTickMs=ts;
+      if(curFrame+1>=cached.frames.length){
+        if(curOneShot&&nextSc&&scCache[nextSc]){
+          curSc=nextSc;curOneShot=false;curFrame=0;
+        }else{
+          curFrame=0;
+        }
+      }else{
+        curFrame++;
+      }
+      const act=scCache[curSc];
+      if(act&&act.frames&&act.frames.length){
+        paintFrame(act.frames[curFrame%act.frames.length]);
+      }
+    }
+  }
+  requestAnimationFrame(animTick);
+}
+async function sendNav(ev){
+  try{
+    const r=await fetch('/api/nav',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:ev})
+    });
+    if(r.ok)renderState(await r.json());
+  }catch(_){}
+}
+async function syncScreen(){
+  try{
+    const r=await fetch('/api/screen');
+    if(r.ok)renderState(await r.json());
+  }catch(_){}
 }
 function setTheme(name){
   document.documentElement.setAttribute('data-theme',name);
-  try{localStorage.setItem('sentinel_theme',name)}catch(_){}
-  document.querySelectorAll('.th-btn').forEach(b=>b.classList.toggle('active',b.dataset.th===name));
-  drawCurrentBezel(true);
-  drawStudioAll(true);
+  try{localStorage.setItem('bobo_theme',name)}catch(_){}
+  document.querySelectorAll('.th-dot').forEach(b=>b.classList.toggle('active',b.dataset.th===name));
+  if(lastHex)paintFrame(lastHex);
 }
-
-function switchTab(name){
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
-  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='tab-'+name));
-  if(name==='files'&&!fsState.info){refreshFsInfo().then(()=>loadDir(fsState.path))}
-  if(name==='studio')drawStudioAll(true);
+function connectWs(){
+  const proto=location.protocol==='https:'?'wss:':'ws:';
+  ws=new WebSocket(proto+'//'+location.host+'/ws');
+  ws.onopen=()=>{wsLive=true;document.getElementById('wsDot').classList.add('live');};
+  ws.onmessage=ev=>{try{const d=JSON.parse(ev.data);if(d.type==='status')renderState(d)}catch(_){}};
+  ws.onclose=()=>{wsLive=false;document.getElementById('wsDot').classList.remove('live');setTimeout(connectWs,2000);};
 }
-function setScreenMode(mode){
-  screenMode=mode;
-  document.getElementById('modeSenti').classList.toggle('active',mode==='senti');
-  document.getElementById('modeMirror').classList.toggle('active',mode==='mirror');
-  renderVirtualScreen();
-}
-
-async function api(u,opts){
-  const r=await fetch(u,opts);
-  const d=await r.json().catch(()=>({ok:false,message:'Invalid JSON response'}));
-  return {status:r.status,ok:r.ok,data:d};
-}
-
-function renderHexXbm(canvas,hex,fgHex,bgHex){
-  if(!canvas||!hex||hex.length<768)return;
-  const w=64,h=48,ctx=canvas.getContext('2d');
-  if(!canvas._off){
-    canvas._off=document.createElement('canvas');
-    canvas._off.width=w;canvas._off.height=h;
-    canvas._octx=canvas._off.getContext('2d');
-    canvas._img=canvas._octx.createImageData(w,h);
-  }
-  const fg=hexToRgb(fgHex),bg=hexToRgb(bgHex),d=canvas._img.data;
-  for(let r=0;r<h;r++){
-    for(let cb=0;cb<8;cb++){
-      const o=(r*8+cb)*2,v=parseInt(hex.slice(o,o+2),16)||0;
-      for(let b=0;b<8;b++){
-        const on=(v>>b)&1,p=((r*w)+(cb*8+b))*4,c=on?fg:bg;
-        d[p]=c[0];d[p+1]=c[1];d[p+2]=c[2];d[p+3]=255;
-      }
-    }
-  }
-  canvas._octx.putImageData(canvas._img,0,0);
-  ctx.imageSmoothingEnabled=false;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(canvas._off,0,0,canvas.width,canvas.height);
-}
-
-function findAtlasScenario(name){
-  if(!atlas||!atlas.scenarios)return null;
-  return atlas.scenarios.find(x=>x.name===name)||atlas.scenarios[0]||null;
-}
-
-function drawCurrentBezel(force){
-  const sc=findAtlasScenario(bezelScName);
-  if(!sc||!sc.frames||!sc.frames.length)return;
-  const idx=bezelFrame%sc.frames.length;
-  const tc=themeColors();
-  renderHexXbm(document.getElementById('bezelCanvas'),sc.frames[idx],tc.fg,tc.bg);
-  if(curScreen&&(curScreen.screen==='HOME'||curScreen.screen==='MASCOT_THEATER')){
-    renderHexXbm(document.getElementById('mirrorCanvas'),sc.frames[idx],tc.fg,tc.bg);
-  }else if(force){
-    renderHexXbm(document.getElementById('mirrorCanvas'),sc.frames[0],tc.fg,tc.bg);
-  }
-}
-
-function drawStudioAll(force){
-  if(!atlas||!atlas.scenarios)return;
-  const tc=themeColors();
-  atlas.scenarios.forEach(sc=>{
-    const cv=document.getElementById('sc-cv-'+sc.name);
-    if(!cv||!sc.frames||!sc.frames.length)return;
-    const st=studioAnim[sc.name]||{idx:0,last:0};
-    studioAnim[sc.name]=st;
-    if(force)renderHexXbm(cv,sc.frames[st.idx%sc.frames.length],tc.accent,'#04090e');
-  });
-}
-
-function animLoop(ts){
-  const sc=findAtlasScenario(bezelScName);
-  if(sc&&sc.frames&&sc.frames.length){
-    const iv=Math.max(40,Math.floor(1000/(sc.fps||4)));
-    if(ts-bezelTickMs>=iv){
-      bezelTickMs=ts;
-      bezelFrame=(bezelFrame+1)%sc.frames.length;
-      drawCurrentBezel(false);
-    }
-  }
-  if(document.getElementById('tab-studio').classList.contains('active')&&atlas&&atlas.scenarios){
-    const tc=themeColors();
-    for(const item of atlas.scenarios){
-      const cv=document.getElementById('sc-cv-'+item.name);
-      if(!cv||!item.frames||!item.frames.length)continue;
-      const st=studioAnim[item.name]||(studioAnim[item.name]={idx:0,last:0});
-      const iv=Math.max(40,Math.floor(1000/(item.fps||4)));
-      if(ts-st.last>=iv){
-        st.last=ts;
-        st.idx=(st.idx+1)%item.frames.length;
-        renderHexXbm(cv,item.frames[st.idx],tc.accent,'#04090e');
-      }
-    }
-  }
-  requestAnimationFrame(animLoop);
-}
-
-function renderVirtualScreen(){
-  const s=curStatus||{},sc=curScreen;
-  const sentiView=document.getElementById('oledSentiView');
-  const mirrorView=document.getElementById('oledMirrorView');
-  const fbEl=document.getElementById('oledFeedback');
-  if(screenMode==='senti'||!sc){
-    sentiView.style.display='flex';
-    mirrorView.style.display='none';
-    document.getElementById('oledTitle').textContent='SENTINEL';
-    document.getElementById('oledTag').textContent=(s.batteryMv>0)?(s.batteryPct+'%'):(s.webUiActive?'WEB':'S3');
-    if(s.mascot)document.getElementById('oledStatusTag').textContent=s.mascot.statusLine||'SENTI IDLE';
-    document.getElementById('oledModLine').textContent='MOD: '+(s.visibleModules||0)+'/'+(s.totalModules||0);
-    document.getElementById('oledWebLine').textContent='WEB: ON('+(s.activeClients||0)+')';
-    document.getElementById('oledPsrLine').textContent='PSR: '+(s.psramFreeKb||0)+'K';
-    fbEl.style.display=(sc&&sc.feedback)?'block':'none';
-    fbEl.textContent=(sc&&sc.feedback)||'';
-    return;
-  }
-  sentiView.style.display='none';
-  mirrorView.style.display='flex';
-  document.getElementById('oledTitle').textContent=sc.title||'SENTINEL';
-  document.getElementById('oledTag').textContent=sc.rightTag||'';
-  const lines=sc.lines||[];
-  const useSplit=(sc.screen==='HOME'||sc.screen==='MASCOT_THEATER');
-  document.getElementById('mirrorSplit').style.display=useSplit?'flex':'none';
-  document.getElementById('mirrorFullLines').style.display=useSplit?'none':'flex';
-  const host=document.getElementById(useSplit?'mirrorSplitLines':'mirrorFullLines');
-  host.innerHTML=lines.map((ln,i)=>`<div class="oled-row ${i===sc.selectedRow?'sel':''}">${esc(ln)}</div>`).join('');
-  fbEl.style.display=sc.feedback?'block':'none';
-  fbEl.textContent=sc.feedback||'';
-  if(useSplit)drawCurrentBezel(true);
-}
-
-function renderStatus(s){
-  if(!s)return;
-  curStatus=Object.assign(curStatus||{},s);
-  if(s.screen)curScreen=s.screen;
-  const cs=curStatus;
-  document.getElementById('hwLine').textContent=(cs.hardware||'ESP32-S3 N16R8')+' | v'+(cs.version||'0.1.0')+' | IP '+(cs.ip||'--');
-  document.getElementById('statMods').textContent=(cs.visibleModules||0)+' / '+(cs.totalModules||0);
-  const pFree=cs.psramFreeKb||0,pTot=cs.psramTotalKb||0;
-  document.getElementById('statPsram').textContent=pFree+'/'+pTot+' KB';
-  document.getElementById('barPsram').style.width=pTot?Math.min(100,Math.round(((pTot-pFree)/pTot)*100))+'%':'0%';
-  const hFree=cs.heapFreeKb||0;
-  document.getElementById('statHeap').textContent=hFree+' KB';
-  document.getElementById('barHeap').style.width=Math.min(100,Math.round((hFree/360)*100))+'%';
-  document.getElementById('statBat').textContent=(cs.batteryPct!=null?cs.batteryPct+'%':'--')+(cs.batteryMv?' ('+cs.batteryMv+'mV)':'');
-  if(cs.buses)document.getElementById('statBus').textContent=(cs.buses.spi2?'OK':'--')+'/'+(cs.buses.spi3?'OK':'--')+'/'+(cs.buses.i2c0?'OK':'--');
-  const cnt=cs.activeClients||0;
-  document.getElementById('clientBadge').textContent='CLIENTS: '+cnt+' | AUTO-OFF';
-  document.getElementById('statLife').textContent=cnt>0?'ACTIVE ('+cnt+')':'AUTO-OFF ARMED';
-  if(cs.mascot){
-    document.getElementById('mascotText').textContent=cs.mascot.statusLine||cs.mascot.scenario;
-    if(cs.mascot.scenario&&cs.mascot.scenario!==bezelScName){
-      bezelScName=cs.mascot.scenario;
-      bezelFrame=cs.mascot.frame||0;
-      drawCurrentBezel(true);
-    }
-    document.querySelectorAll('[data-sc]').forEach(el=>el.classList.toggle('active',el.dataset.sc===cs.mascot.scenario));
-  }
-  renderVirtualScreen();
-}
-
-function modCardHtml(m,compact){
-  const btns=(m.actions||[]).map((lbl,i)=>`<button class="btn btn-sm" type="button" onclick="triggerMod('${esc(m.id)}',${i})">${esc(lbl)}</button>`).join('');
-  const cmdBar=compact?'':`<div class="cmdrow"><input class="inp" id="cmd-${esc(m.id)}" aria-label="Command for ${esc(m.id)}"><button class="btn btn-sm btn-p" type="button" onclick="sendModCmd('${esc(m.id)}')">Run</button></div>`;
-  return `<article class="mcard ${m.busy?'busy':''}">
-    <div class="mtop"><div><div class="mname">${esc(m.name)}</div><div class="mid">${esc(m.id)}</div></div><span class="pill ${m.busy?'live':'ok'}">${m.busy?'BUSY':'READY'}</span></div>
-    <div class="msum">${esc(m.summary||'Ready')}</div>
-    <div class="acts">${btns}</div>
-    ${cmdBar}
-  </article>`;
-}
-
-function renderModules(list){
-  const vis=list.filter(m=>m.connected&&m.enabled);
-  const emptyHtml='<div class="empty">No connected &amp; enabled modules visible. Check hardware wiring or enable modules below.</div>';
-  document.getElementById('quickMods').innerHTML=vis.length?vis.slice(0,4).map(m=>modCardHtml(m,true)).join(''):emptyHtml;
-  document.getElementById('activeMods').innerHTML=vis.length?vis.map(m=>modCardHtml(m,false)).join(''):emptyHtml;
-  document.getElementById('allModsList').innerHTML=list.map(m=>`
-    <div class="trow">
-      <div><div style="font-weight:700;font-size:.86rem">${esc(m.name)}</div><div class="mid">${esc(m.id)} | ${m.connected?'HW OK':'HW ABSENT'}</div></div>
-      <button class="btn btn-sm ${m.enabled?'btn-p':''}" type="button" onclick="toggleMod('${esc(m.id)}',${!m.enabled})">${m.enabled?'Enabled':'Disabled'}</button>
-    </div>`).join('');
-}
-
-function renderMascotUi(items){
-  scList=items||[];
-  document.getElementById('quickScChips').innerHTML=scList.map(sc=>`<button class="chip ${bezelScName===sc.name?'active':''}" data-sc="${esc(sc.name)}" type="button" onclick="playMascot('${esc(sc.name)}')">${esc(sc.name)}</button>`).join('');
-  document.getElementById('studioCount').textContent=scList.length+' Scenarios';
-  document.getElementById('studioGrid').innerHTML=scList.map(sc=>`
-    <article class="sc-card ${bezelScName===sc.name?'active':''}" data-sc="${esc(sc.name)}">
-      <div class="sc-view"><canvas class="sc-canvas" id="sc-cv-${esc(sc.name)}" width="128" height="96"></canvas></div>
-      <div class="sc-meta">
-        <strong style="font-size:.82rem;font-family:var(--mono)">${esc(sc.name)}</strong>
-        <span class="pill">${sc.defaultOneShot?'ONE-SHOT':'LOOP'}</span>
-      </div>
-      <div class="sc-meta">
-        <span class="pill live">${esc(sc.statusText||sc.name)}</span>
-        <button class="btn btn-sm btn-p" type="button" onclick="playMascot('${esc(sc.name)}')">Play</button>
-      </div>
-    </article>`).join('');
-  drawStudioAll(true);
-}
-
-function pinSafetyBadge(sig,gpio){
-  if(gpio===-1)return '<span class="pill">Unassigned</span>';
-  if(gpio===0)return sig==='btnSel'?'<span class="pill ok">BTN0 Input</span>':'<span class="pill err">Input Only</span>';
-  if(BLOCKED_GPIO.has(gpio))return '<span class="pill err">Blocked</span>';
-  if(gpio>=0&&gpio<=48)return '<span class="pill ok">Safe GPIO</span>';
-  return '<span class="pill err">Invalid</span>';
-}
-function renderPins(pins){
-  document.getElementById('pinRows').innerHTML=pins.map(p=>`
-    <tr>
-      <td class="mono">${esc(p.signal)}</td>
-      <td class="mono" style="color:var(--text2)">${esc(p.role)}</td>
-      <td>${pinSafetyBadge(p.signal,p.gpio)}</td>
-      <td><input class="inp" style="max-width:92px" type="number" min="-1" max="48" id="pin-${esc(p.signal)}" value="${p.gpio}" aria-label="GPIO for ${esc(p.signal)}"></td>
-      <td><button class="btn btn-sm" type="button" onclick="savePin('${esc(p.signal)}')">Apply</button></td>
-    </tr>`).join('');
-}
-
-async function loadAtlas(){
-  const r=await api('/api/mascot/atlas');
-  if(r.ok&&r.data&&r.data.scenarios){
-    atlas=r.data;
-    renderMascotUi(atlas.scenarios);
-    drawCurrentBezel(true);
-  }
-}
-
-async function refreshAll(){
-  const [st,mods,pins,msc]=await Promise.all([api('/api/status'),api('/api/modules'),api('/api/pins'),api('/api/mascot')]);
-  if(st.ok)renderStatus(st.data);
-  if(mods.ok&&mods.data.modules)renderModules(mods.data.modules);
-  if(pins.ok&&pins.data.pins)renderPins(pins.data.pins);
-  if(msc.ok&&msc.data.scenarios&&!atlas)renderMascotUi(msc.data.scenarios);
-}
-
-async function sendNav(ev){
-  const r=await api('/api/nav',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:ev})});
-  if(r.ok&&r.data){
-    if(r.data.screen){
-      curScreen=r.data.screen;
-      if(curScreen.screen&&curScreen.screen!=='HOME'&&screenMode==='senti')setScreenMode('mirror');
-    }
-    renderStatus(r.data);
-  }else{
-    log('[NAV ERR] '+(r.data.message||'Failed'));
-  }
-}
-
-async function toggleMod(id,en){
-  const r=await api('/api/module/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,enabled:en})});
-  log((r.ok?'[MOD] ':'[ERR] ')+id+' -> '+(en?'enabled':'disabled')+' ('+(r.data.summary||r.data.message||'')+')');
-  refreshAll();
-}
-async function triggerMod(id,index){
-  const r=await api('/api/module/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,index})});
-  log('['+id+'] '+(r.data.message||(r.ok?'Action triggered':'Action failed')));
-  refreshAll();
-}
-async function sendModCmd(id){
-  const inp=document.getElementById('cmd-'+id),cmd=inp?inp.value.trim():'';
-  if(!cmd)return;
-  const r=await api('/api/module/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,cmd})});
-  log('['+id+' $ '+cmd+'] '+(r.data.message||(r.ok?'OK':'Failed')));
-  refreshAll();
-}
-
-async function playMascot(name){
-  const r=await api('/api/mascot/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
-  if(r.ok)renderStatus({mascot:{scenario:r.data.scenario,statusLine:r.data.statusLine,frame:0}});
-}
-async function playMascotAuto(){
-  const r=await api('/api/mascot/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auto:true})});
-  if(r.ok)renderStatus({mascot:{scenario:r.data.scenario,statusLine:r.data.statusLine,frame:0}});
-}
-
-async function savePin(signal){
-  const gpio=parseInt(document.getElementById('pin-'+signal).value,10);
-  const r=await api('/api/pins',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({signal,gpio})});
-  if(r.ok&&r.data.ok){
-    showToast('pinToast',true,'Updated '+signal+' = GPIO '+gpio+' (saved; reboot to apply).');
-    log('[PIN] '+signal+' -> GPIO '+gpio+' saved.');
-  }else{
-    showToast('pinToast',false,'Rejected '+signal+'='+gpio+': '+(r.data.message||'Guardrail violation'));
-    log('[PIN REJECTED] '+(r.data.message||'Guardrail violation'));
-  }
-  refreshAll();
-}
-async function resetPins(){
-  const r=await api('/api/pins',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reset:true})});
-  showToast('pinToast',r.ok&&r.data.ok,r.data.message||'Pinout reset to defaults.');
-  refreshAll();
-}
-async function confirmReboot(){
-  if(!confirm('Reboot Sentinel-S3 now?'))return;
-  const r=await api('/api/system/reboot',{method:'POST'});
-  showToast('pinToast',r.ok,r.data.message||'Rebooting ESP32-S3...');
-  log('[SYS] Reboot triggered.');
-}
-
-async function refreshFsInfo(probe){
-  const r=await api('/api/fs/info'+(probe?'?probe=1':''));
-  if(!r.ok)return;
-  fsState.info=r.data;
-  const l=r.data.littlefs||{},s=r.data.sd||{};
-  document.getElementById('lfsBadge').className='pill '+(l.mounted?'ok':'err');
-  document.getElementById('lfsBadge').textContent=l.mounted?'MOUNTED':'ABSENT';
-  document.getElementById('lfsInfo').textContent=l.mounted?(fmtBytes(l.usedBytes)+' / '+fmtBytes(l.totalBytes)+' used'):'Not mounted';
-  document.getElementById('lfsBar').style.width=(l.mounted&&l.totalBytes)?Math.round((l.usedBytes/l.totalBytes)*100)+'%':'0%';
-  document.getElementById('sdBadge').className='pill '+(s.mounted?'ok':'warn');
-  document.getElementById('sdBadge').textContent=s.mounted?'MOUNTED':'ABSENT';
-  document.getElementById('sdInfo').textContent=s.mounted?(fmtBytes(s.usedBytes)+' / '+fmtBytes(s.totalBytes)+' used'):'No SD card detected';
-  document.getElementById('sdBar').style.width=(s.mounted&&s.totalBytes)?Math.round((s.usedBytes/s.totalBytes)*100)+'%':'0%';
-}
-async function probeSdCard(){
-  await refreshFsInfo(true);
-  if(fsState.info&&fsState.info.sd&&fsState.info.sd.mounted)showToast('fsToast',true,'MicroSD detected and mounted.');
-  else showToast('fsToast',false,'No MicroSD card detected on SPI2.');
-}
-function selectDrive(fs){
-  fsState.fs=fs;fsState.path='/';
-  document.getElementById('drv-littlefs').classList.toggle('active',fs==='littlefs');
-  document.getElementById('drv-sd').classList.toggle('active',fs==='sd');
-  loadDir('/');
-}
-function renderCrumbs(p){
-  const parts=p.split('/').filter(Boolean);
-  fsState.crumbs=['/'];
-  let acc='';
-  let html=`<button type="button" onclick="loadDir(fsState.crumbs[0])">/</button>`;
-  for(const part of parts){
-    acc+='/'+part;
-    const ci=fsState.crumbs.push(acc)-1;
-    html+=`<span style="color:var(--muted)">/</span><button type="button" onclick="loadDir(fsState.crumbs[${ci}])">${esc(part)}</button>`;
-  }
-  document.getElementById('fsCrumbs').innerHTML=html;
-}
-function fsUp(){
-  if(fsState.path==='/')return;
-  const idx=fsState.path.lastIndexOf('/');
-  loadDir(idx<=0?'/':fsState.path.slice(0,idx));
-}
-function isRunnableFile(name){return /\.(ir|txt|ds)$/i.test(name)}
-async function loadDir(p){
-  fsState.path=p||'/';
-  renderCrumbs(fsState.path);
-  const r=await api(`/api/fs/list?fs=${encodeURIComponent(fsState.fs)}&path=${encodeURIComponent(fsState.path)}`);
-  const tb=document.getElementById('fsRows');
-  if(!r.ok){
-    tb.innerHTML=`<tr><td colspan="4" style="color:var(--text2)">${esc(r.data.message||'Unable to list directory')}</td></tr>`;
-    return;
-  }
-  const list=(r.data.entries||[]).slice().sort((a,b)=>(b.isDir-a.isDir)||a.name.localeCompare(b.name));
-  fsState.entries=list;
-  if(!list.length){
-    tb.innerHTML='<tr><td colspan="4" style="color:var(--text2)">Empty directory</td></tr>';
-    return;
-  }
-  const fIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
-  const dIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
-  tb.innerHTML=list.map((e,idx)=>{
-    const runBtn=(!e.isDir&&isRunnableFile(e.name))?`<button class="btn btn-sm btn-p" type="button" onclick="runFsFile(fsState.entries[${idx}].path)">Run</button>`:'';
-    const actBtns=e.isDir
-      ?`<button class="btn btn-sm" type="button" onclick="loadDir(fsState.entries[${idx}].path)">Open</button><button class="btn btn-sm btn-d" type="button" onclick="deleteFs(fsState.entries[${idx}].path)">Delete</button>`
-      :`${runBtn}<button class="btn btn-sm" type="button" onclick="editFsFile(fsState.entries[${idx}].path)">Edit</button><a class="btn btn-sm" style="text-decoration:none" href="/api/fs/read?fs=${encodeURIComponent(fsState.fs)}&path=${encodeURIComponent(e.path)}&download=1">Download</a><button class="btn btn-sm btn-d" type="button" onclick="deleteFs(fsState.entries[${idx}].path)">Delete</button>`;
-    const clickAttr=e.isDir?`onclick="loadDir(fsState.entries[${idx}].path)"`:`onclick="editFsFile(fsState.entries[${idx}].path)"`;
-    return `<tr>
-      <td><span class="fname" ${clickAttr}>${e.isDir?fIcon:dIcon}${esc(e.name)}</span></td>
-      <td class="mono">${e.isDir?'DIR':'FILE'}</td>
-      <td class="mono">${e.isDir?'--':fmtBytes(e.size)}</td>
-      <td><div class="acts">${actBtns}</div></td>
-    </tr>`;
-  }).join('');
-}
-
-async function handleUpload(inp){
-  if(!inp.files||!inp.files.length)return;
-  const f=inp.files[0],fd=new FormData();
-  fd.append('file',f);
-  const url=`/api/fs/upload?fs=${encodeURIComponent(fsState.fs)}&path=${encodeURIComponent(fsState.path)}`;
-  const r=await api(url,{method:'POST',body:fd});
-  inp.value='';
-  showToast('fsToast',r.ok&&r.data.ok,r.data.ok?('Uploaded '+r.data.path+' ('+fmtBytes(r.data.bytes)+')'):(r.data.message||'Upload failed'));
-  await refreshFsInfo();
-  loadDir(fsState.path);
-}
-
-async function editFsFile(path){
-  const r=await api(`/api/fs/read?fs=${encodeURIComponent(fsState.fs)}&path=${encodeURIComponent(path)}&download=0`);
-  if(!r.ok){showToast('fsToast',false,r.data.message||'Read failed');return}
-  fsState.editPath=path;
-  document.getElementById('edTitle').textContent=fsState.fs.toUpperCase()+': '+path;
-  document.getElementById('edBody').value=r.data.content||'';
-  document.getElementById('edWarn').style.display=r.data.truncated?'block':'none';
-  document.getElementById('edSaveRunBtn').style.display=isRunnableFile(path)?'inline-flex':'none';
-  document.getElementById('editorModal').classList.add('open');
-}
-
-async function saveEditor(andRun){
-  const r=await api('/api/fs/write',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fs:fsState.fs,path:fsState.editPath,content:document.getElementById('edBody').value})});
-  if(!r.ok||!r.data.ok){showToast('fsToast',false,r.data.message||'Save failed');return}
-  showToast('fsToast',true,'Saved '+fsState.editPath);
-  closeModal('editorModal');
-  await refreshFsInfo();
-  await loadDir(fsState.path);
-  if(andRun)await runFsFile(fsState.editPath);
-}
-
-async function runFsFile(path){
-  const r=await api('/api/fs/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fs:fsState.fs,path})});
-  showToast('fsToast',r.ok&&r.data.ok,r.data.message||(r.ok?'Executed':'Execution failed'));
-  log('[FS RUN] '+path+' -> '+(r.data.message||'done'));
-  refreshAll();
-}
-
-async function deleteFs(path){
-  if(!confirm('Delete '+path+' from '+fsState.fs+'?'))return;
-  const r=await api('/api/fs/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fs:fsState.fs,path})});
-  showToast('fsToast',r.ok&&r.data.ok,r.data.message||(r.ok?'Deleted '+path:'Delete failed'));
-  await refreshFsInfo();
-  loadDir(fsState.path);
-}
-
-function openNameModal(kind){
-  fsState.promptKind=kind;
-  document.getElementById('prTitle').textContent=kind==='dir'?'Create Folder':'Create File';
-  document.getElementById('prSub').textContent='Inside '+fsState.fs+':'+fsState.path;
-  document.getElementById('prInp').value='';
-  document.getElementById('promptModal').classList.add('open');
-  setTimeout(()=>document.getElementById('prInp').focus(),30);
-}
-async function submitPrompt(){
-  const raw=document.getElementById('prInp').value.trim();
-  if(!raw)return;
-  const targetPath=raw.startsWith('/')?raw:((fsState.path==='/'?'':fsState.path)+'/'+raw);
-  closeModal('promptModal');
-  if(fsState.promptKind==='dir'){
-    const r=await api('/api/fs/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fs:fsState.fs,path:targetPath})});
-    showToast('fsToast',r.ok&&r.data.ok,r.data.message||(r.ok?'Folder created':'Failed'));
-    loadDir(fsState.path);
-  }else{
-    fsState.editPath=targetPath;
-    document.getElementById('edTitle').textContent=fsState.fs.toUpperCase()+': '+targetPath;
-    document.getElementById('edBody').value='';
-    document.getElementById('edWarn').style.display='none';
-    document.getElementById('edSaveRunBtn').style.display=isRunnableFile(targetPath)?'inline-flex':'none';
-    document.getElementById('editorModal').classList.add('open');
-  }
-}
-function closeModal(id){document.getElementById(id).classList.remove('open')}
-
-function appendTerm(txt){
-  const el=document.getElementById('termOut');
-  el.textContent+=txt;
-  if(el.textContent.length>12000)el.textContent=el.textContent.slice(-10000);
-  el.scrollTop=el.scrollHeight;
-}
-function clearTerm(){document.getElementById('termOut').textContent=''}
-async function runCli(cmd){
-  const c=String(cmd||'').trim();
-  if(!c)return;
-  if(termHist[0]!==c)termHist.unshift(c);
-  if(termHist.length>40)termHist.pop();
-  termHistIdx=-1;
-  appendTerm('sentinel> '+c+'\n');
-  const r=await api('/api/cli',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:c})});
-  const out=(r.data&&r.data.output)?r.data.output:(r.data&&r.data.message?r.data.message+'\n':'(no output)\n');
-  appendTerm(out.endsWith('\n')?out:out+'\n');
-  refreshAll();
-}
-function submitTerm(ev){
-  ev.preventDefault();
-  const inp=document.getElementById('termInp');
-  const c=inp.value;inp.value='';
-  runCli(c);
-}
-
-function copyCmdSnippet(){
-  const txt=document.getElementById('convSnippet').textContent;
-  if(navigator.clipboard)navigator.clipboard.writeText(txt).then(()=>log('[STUDIO] Converter CLI command copied.'));
-}
-
-document.getElementById('termInp').addEventListener('keydown',ev=>{
-  if(ev.key==='ArrowUp'){
-    if(termHist.length&&termHistIdx+1<termHist.length){termHistIdx++;ev.target.value=termHist[termHistIdx];ev.preventDefault()}
-  }else if(ev.key==='ArrowDown'){
-    if(termHistIdx>0){termHistIdx--;ev.target.value=termHist[termHistIdx]}
-    else{termHistIdx=-1;ev.target.value=''}
-    ev.preventDefault();
-  }
-});
-
 document.addEventListener('keydown',ev=>{
-  const tag=(ev.target&&ev.target.tagName)||'';
-  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
-  if(document.querySelector('.modal-bg.open'))return;
-  if(!document.getElementById('tab-cockpit').classList.contains('active'))return;
   const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'back',Escape:'back',Backspace:'back',ArrowRight:'select'};
   if(ev.key==='Enter'){ev.preventDefault();sendNav(ev.shiftKey?'long_select':'select');return}
   if(ev.key==='l'||ev.key==='L'){ev.preventDefault();sendNav('long_select');return}
   if(map[ev.key]){ev.preventDefault();sendNav(map[ev.key])}
 });
-
-function connectWs(){
-  const proto=location.protocol==='https:'?'wss:':'ws:';
-  ws=new WebSocket(proto+'//'+location.host+'/ws');
-  ws.onopen=()=>{document.getElementById('wsBadge').className='pill ok';document.getElementById('wsText').textContent='WS: LIVE'};
-  ws.onmessage=ev=>{try{const d=JSON.parse(ev.data);if(d.type==='status')renderStatus(d)}catch(_){}};
-  ws.onclose=()=>{document.getElementById('wsBadge').className='pill warn';document.getElementById('wsText').textContent='WS: RETRY';clearTimeout(wsTimer);wsTimer=setTimeout(connectWs,2500)};
-}
-
-try{const saved=localStorage.getItem('sentinel_theme');if(saved==='flipper'||saved==='bruce'||saved==='cyan')setTheme(saved)}catch(_){}
-loadAtlas();
-refreshAll();
+try{const th=localStorage.getItem('bobo_theme');if(th==='flipper'||th==='bruce'||th==='cyan')setTheme(th)}catch(_){}
+ensureScenario('BOOT_SPLASH');
+ensureScenario('IDLE_CHILL');
+syncScreen();
 connectWs();
-requestAnimationFrame(animLoop);
+setInterval(()=>{if(!wsLive)syncScreen();},650);
+requestAnimationFrame(animTick);
 </script>
 </body>
 </html>
@@ -1321,45 +575,195 @@ bool parseNavEvent(const char* raw, NavEvent& out) {
     return false;
 }
 
-void appendMascotJson(JsonObject mObj, MascotAnimator* mascot) {
+bool encodeProgmemFrameHex(const uint8_t* frameData, char* outHex, size_t outCap) {
+    if (frameData == nullptr || outHex == nullptr ||
+        outCap < (MASCOT_FRAME_BYTES * 2U + 1U)) {
+        return false;
+    }
+    static constexpr char kHex[] = "0123456789abcdef";
+    size_t outPos = 0;
+    for (size_t b = 0; b < MASCOT_FRAME_BYTES; ++b) {
+        const uint8_t v = pgm_read_byte(&frameData[b]);
+        outHex[outPos++] = kHex[(v >> 4) & 0x0F];
+        outHex[outPos++] = kHex[v & 0x0F];
+    }
+    outHex[outPos] = '\0';
+    return true;
+}
+
+void appendMascotJson(JsonObject mObj, MascotAnimator* mascot, bool includeFrameHex = false) {
     if (mascot == nullptr) {
         return;
     }
     const MascotScenarioMeta& meta = mascot->scenarioMeta();
-    mObj["scenario"] = meta.name;
-    mObj["statusLine"] = mascot->statusLine();
+    const MascotScenario nextSc = mascot->nextScenario();
+    const MascotScenarioMeta& nextMeta = MascotAnimator::scenarioMeta(nextSc);
+    mObj["scenario"] = String(meta.name);
+    mObj["statusLine"] = String(mascot->statusLine());
     mObj["frame"] = mascot->currentFrameIndex();
     mObj["fps"] = meta.fps;
     mObj["oneShot"] = mascot->isOneShot();
-}
-
-void appendScreenSnapshot(JsonObject obj, const DisplayScreenSnapshot& snap) {
-    obj["screen"] = snap.screen;
-    obj["title"] = snap.title;
-    obj["rightTag"] = snap.rightTag;
-    obj["selectedRow"] = snap.selectedRow;
-    obj["feedback"] = snap.feedback;
-    JsonArray lines = obj["lines"].to<JsonArray>();
-    const size_t n = (snap.lineCount <= 8U) ? snap.lineCount : 8U;
-    for (size_t i = 0; i < n; ++i) {
-        lines.add(snap.lines[i]);
+    mObj["sleeping"] = mascot->isSleeping();
+    mObj["nextScenario"] = String(nextMeta.name);
+    mObj["nextStatusLine"] = String(nextMeta.statusText);
+    if (includeFrameHex) {
+        char hexBuf[MASCOT_FRAME_BYTES * 2U + 1U] = {};
+        if (encodeProgmemFrameHex(mascot->currentFrameBitmap(), hexBuf, sizeof(hexBuf))) {
+            mObj["frameHex"] = String(hexBuf);
+        }
     }
 }
 
-void writeJsonEscaped(Print& out, const char* s) {
-    out.print('"');
+void appendScreenSnapshot(JsonObject obj, const DisplayScreenSnapshot& snap) {
+    obj["screen"] = String(snap.screen);
+    obj["title"] = String(snap.title);
+    obj["rightTag"] = String(snap.rightTag);
+    obj["selectedRow"] = snap.selectedRow;
+    obj["feedback"] = String(snap.feedback);
+    JsonArray lines = obj["lines"].to<JsonArray>();
+    const size_t n = (snap.lineCount <= 8U) ? snap.lineCount : 8U;
+    for (size_t i = 0; i < n; ++i) {
+        lines.add(String(snap.lines[i]));
+    }
+}
+
+void writeJsonEscapedBuf(char* buf, size_t cap, size_t& pos, const char* s) {
+    auto pushCh = [&](char c) {
+        if (pos + 1 < cap) {
+            buf[pos++] = c;
+        }
+    };
+    pushCh('"');
     if (s != nullptr) {
         for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p != '\0'; ++p) {
             const unsigned char ch = *p;
             if (ch == '"' || ch == '\\') {
-                out.print('\\');
-                out.print(static_cast<char>(ch));
+                pushCh('\\');
+                pushCh(static_cast<char>(ch));
             } else if (ch >= 0x20) {
-                out.print(static_cast<char>(ch));
+                pushCh(static_cast<char>(ch));
             }
         }
     }
-    out.print('"');
+    pushCh('"');
+}
+
+void appendFmtBuf(char* buf, size_t cap, size_t& pos, const char* fmt, ...) {
+    if (pos >= cap) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = std::vsnprintf(buf + pos, cap - pos, fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        const size_t avail = cap - 1 - pos;
+        pos += (static_cast<size_t>(n) < avail) ? static_cast<size_t>(n) : avail;
+    }
+}
+
+void appendScenarioMetaFields(char* buf,
+                              size_t cap,
+                              size_t& pos,
+                              const MascotScenarioMeta& m,
+                              bool includeOk) {
+    appendFmtBuf(buf, cap, pos, "{");
+    if (includeOk) {
+        appendFmtBuf(buf, cap, pos, "\"ok\":true,");
+    }
+    appendFmtBuf(buf, cap, pos, "\"id\":%u,\"name\":", static_cast<unsigned>(m.id));
+    writeJsonEscapedBuf(buf, cap, pos, m.name);
+    appendFmtBuf(buf, cap, pos, ",\"statusText\":");
+    writeJsonEscapedBuf(buf, cap, pos, m.statusText);
+    appendFmtBuf(buf, cap, pos, ",\"fps\":%u,\"defaultOneShot\":%s,\"frames\":[",
+                 static_cast<unsigned>(m.fps),
+                 m.defaultOneShot ? "true" : "false");
+
+    const uint8_t* const* frameTable = m.frames;
+    for (uint8_t f = 0; f < m.frameCount; ++f) {
+        if (f > 0) {
+            appendFmtBuf(buf, cap, pos, ",");
+        }
+        const uint8_t* frameData =
+            reinterpret_cast<const uint8_t*>(pgm_read_ptr(&frameTable[f]));
+        if (pos + 1 < cap) buf[pos++] = '"';
+        if (encodeProgmemFrameHex(frameData, buf + pos, (pos < cap) ? (cap - pos) : 0U)) {
+            pos += MASCOT_FRAME_BYTES * 2U;
+        }
+        if (pos + 1 < cap) buf[pos++] = '"';
+    }
+    appendFmtBuf(buf, cap, pos, "]}");
+}
+
+bool buildMascotScenarioJsonInPsram(const MascotScenarioMeta& m, char*& outBuf, size_t& outLen) {
+    const size_t cap =
+        512U + static_cast<size_t>(m.frameCount) * (MASCOT_FRAME_BYTES * 2U + 4U);
+    char* buf = static_cast<char*>(PsramAllocator::alloc(cap, true));
+    if (buf == nullptr) {
+        return false;
+    }
+    size_t pos = 0;
+    appendScenarioMetaFields(buf, cap, pos, m, true);
+    buf[pos] = '\0';
+    outBuf = buf;
+    outLen = pos;
+    return true;
+}
+
+bool buildMascotAtlasJsonInPsram(char*& outBuf, size_t& outLen) {
+    const size_t scCount = MascotAnimator::scenarioCount();
+    size_t totalFrames = 0;
+    for (size_t i = 0; i < scCount; ++i) {
+        totalFrames += MascotAnimator::scenarioMeta(i).frameCount;
+    }
+    const size_t cap =
+        256U + scCount * 256U + totalFrames * (MASCOT_FRAME_BYTES * 2U + 4U);
+
+    char* buf = static_cast<char*>(PsramAllocator::alloc(cap, true));
+    if (buf == nullptr) {
+        return false;
+    }
+
+    size_t pos = 0;
+    appendFmtBuf(buf, cap, pos, "{\"width\":%u,\"height\":%u,\"scenarios\":[",
+                 static_cast<unsigned>(MASCOT_WIDTH),
+                 static_cast<unsigned>(MASCOT_HEIGHT));
+
+    for (size_t i = 0; i < scCount; ++i) {
+        if (i > 0) {
+            appendFmtBuf(buf, cap, pos, ",");
+        }
+        appendScenarioMetaFields(buf, cap, pos, MascotAnimator::scenarioMeta(i), false);
+    }
+    appendFmtBuf(buf, cap, pos, "]}");
+    buf[pos] = '\0';
+    outBuf = buf;
+    outLen = pos;
+    return true;
+}
+
+void sendChunkedJson(AsyncWebServerRequest* request,
+                     std::shared_ptr<char> owner,
+                     const char* dataPtr,
+                     size_t totalLen) {
+    AsyncWebServerResponse* resp = request->beginChunkedResponse(
+        "application/json; charset=utf-8",
+        [owner, dataPtr, totalLen](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+            if (dataPtr == nullptr || index >= totalLen || maxLen == 0) {
+                return 0;
+            }
+            const size_t rem = totalLen - index;
+            const size_t n = (rem < maxLen) ? rem : maxLen;
+            std::memcpy(buffer, dataPtr + index, n);
+            return n;
+        });
+    if (resp == nullptr) {
+        request->send(503, "application/json; charset=utf-8",
+                      "{\"ok\":false,\"message\":\"Chunk response unavailable\"}");
+        return;
+    }
+    resp->addHeader("Cache-Control", "public, max-age=3600");
+    request->send(resp);
 }
 
 bool isSelfLockingCliCommand(const char* line) {
@@ -1410,6 +814,9 @@ struct WebUiServer::Impl {
     AsyncWebSocket* ws = nullptr;
     bool littleFsReady = false;
     bool apStartedByWebUi = false;
+    bool apSuspendedForWifi = false;
+    char* atlasBuf = nullptr;
+    size_t atlasLen = 0;
 #else
     uint8_t unused = 0;
 #endif
@@ -1419,6 +826,13 @@ WebUiServer::WebUiServer() = default;
 
 WebUiServer::~WebUiServer() {
     shutdown();
+#if !defined(UNIT_TEST) && defined(ARDUINO)
+    if (_impl != nullptr && _impl->atlasBuf != nullptr) {
+        PsramAllocator::free(_impl->atlasBuf);
+        _impl->atlasBuf = nullptr;
+        _impl->atlasLen = 0;
+    }
+#endif
     delete _impl;
     _impl = nullptr;
 }
@@ -1477,6 +891,37 @@ void WebUiServer::setDisplayMenu(DisplayMenu* menu) {
 
 void WebUiServer::setSerialCli(SerialCli* cli) {
     _serialCli = cli;
+}
+
+void WebUiServer::setWifiModule(WifiModule* wifi) {
+    _wifiMod = wifi;
+}
+
+void WebUiServer::onWifiCoexSuspend(bool suspendSoftAp) {
+#if !defined(UNIT_TEST) && defined(ARDUINO)
+    if (_impl == nullptr) {
+        return;
+    }
+    if (suspendSoftAp) {
+        if (!_impl->apSuspendedForWifi) {
+            _impl->apSuspendedForWifi = true;
+            WiFi.softAPdisconnect(true);
+            WiFi.mode(WIFI_MODE_STA);
+        }
+    } else if (_impl->apSuspendedForWifi) {
+        _impl->apSuspendedForWifi = false;
+        if (_running) {
+            WiFi.mode(WiFi.status() == WL_CONNECTED ? WIFI_AP_STA : WIFI_AP);
+            if (WiFi.softAP("BOBO-S3", "bobo1234")) {
+                _impl->apStartedByWebUi = true;
+            }
+            const IPAddress ip = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP() : WiFi.softAPIP();
+            std::snprintf(_ipStr, sizeof(_ipStr), "%s", ip.toString().c_str());
+        }
+    }
+#else
+    (void)suspendSoftAp;
+#endif
 }
 
 void WebUiServer::scheduleReboot(uint32_t delayMs) {
@@ -1556,6 +1001,21 @@ void WebUiServer::tick(uint32_t nowMs) {
         return;
     }
 
+    const bool wifiExclusiveSta = (_wifiMod != nullptr) && _wifiMod->needsExclusiveSta();
+#if !defined(UNIT_TEST) && defined(ARDUINO)
+    if (wifiExclusiveSta) {
+        noteHttpActivity();
+    } else if (_running && _impl != nullptr && _impl->apSuspendedForWifi) {
+        onWifiCoexSuspend(false);
+    }
+    if (_running && !_impl->apSuspendedForWifi) {
+        const IPAddress curIp = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP() : WiFi.softAPIP();
+        if (curIp[0] != 0) {
+            std::snprintf(_ipStr, sizeof(_ipStr), "%s", curIp.toString().c_str());
+        }
+    }
+#endif
+
     bool shouldBeActive = false;
     if (lockState()) {
         if (_running) {
@@ -1568,7 +1028,7 @@ void WebUiServer::tick(uint32_t nowMs) {
         unlockState();
     }
 
-    if (shouldBeActive && !_running) {
+    if (shouldBeActive && !_running && !wifiExclusiveSta) {
         if (!startServer(nowMs)) {
             if (lockState()) {
                 _lifecycle->requestDisable();
@@ -1577,7 +1037,7 @@ void WebUiServer::tick(uint32_t nowMs) {
         }
     } else if (!shouldBeActive && _running) {
         stopServer();
-    } else if (_running) {
+    } else if (_running && !wifiExclusiveSta) {
 #if !defined(UNIT_TEST) && defined(ARDUINO)
         if (_impl != nullptr && _impl->ws != nullptr) {
             _impl->ws->cleanupClients();
@@ -1608,7 +1068,7 @@ bool WebUiServer::startServer(uint32_t nowMs) {
     const wifi_mode_t curMode = WiFi.getMode();
     if (curMode == WIFI_MODE_NULL || curMode == WIFI_MODE_STA) {
         WiFi.mode(curMode == WIFI_MODE_STA ? WIFI_AP_STA : WIFI_AP);
-        if (WiFi.softAP("Sentinel-S3", "sentinel1234")) {
+        if (WiFi.softAP("BOBO-S3", "bobo1234")) {
             _impl->apStartedByWebUi = true;
         }
     } else {
@@ -1675,11 +1135,24 @@ bool WebUiServer::startServer(uint32_t nowMs) {
         doc["psramFreeKb"] = ESP.getFreePsram() / 1024UL;
         doc["psramTotalKb"] = ESP.getPsramSize() / 1024UL;
         doc["heapFreeKb"] = ESP.getFreeHeap() / 1024UL;
-        doc["batteryMv"] = _telemetry.batteryMv;
-        doc["batteryPct"] = _telemetry.batteryPct;
-        doc["lowBattery"] = _telemetry.lowBattery;
+        doc["batteryMv"] = 0;
+        doc["batteryPct"] = 0;
+        doc["lowBattery"] = false;
 
         if (lockState()) {
+            doc["sleepTimeoutSec"] = (_config != nullptr)
+                                         ? _config->sleepTimeoutSec()
+                                         : _telemetry.sleepTimeoutSec;
+            doc["sleeping"] = (_mascot != nullptr) ? _mascot->isSleeping() : _telemetry.sleeping;
+            doc["sleepRemainingSec"] = (_displayMenu != nullptr)
+                                           ? _displayMenu->sleepRemainingSec()
+                                           : _telemetry.sleepRemainingSec;
+            doc["displayBrightness"] = (_config != nullptr)
+                                           ? _config->displayBrightness()
+                                           : SentinelConfig::DEFAULT_DISPLAY_BRIGHTNESS;
+            doc["rgbLedEnabled"] = (_config != nullptr)
+                                       ? _config->rgbLedEnabled()
+                                       : SentinelConfig::DEFAULT_RGB_LED_ENABLED;
             doc["webUiActive"] = (_lifecycle != nullptr) && _lifecycle->isActive();
             doc["displayConnected"] = (_lifecycle != nullptr) && _lifecycle->isDisplayConnected();
             doc["activeClients"] = (_lifecycle != nullptr) ? _lifecycle->activeClients() : 0;
@@ -1714,7 +1187,7 @@ bool WebUiServer::startServer(uint32_t nowMs) {
         JsonDocument doc;
         doc["ok"] = true;
         if (lockState()) {
-            appendMascotJson(doc["mascot"].to<JsonObject>(), _mascot);
+            appendMascotJson(doc["mascot"].to<JsonObject>(), _mascot, true);
             if (_displayMenu != nullptr) {
                 DisplayScreenSnapshot snap;
                 _displayMenu->exportSnapshot(snap);
@@ -1755,13 +1228,16 @@ bool WebUiServer::startServer(uint32_t nowMs) {
             }
 
             resp["ok"] = true;
-            resp["event"] = evStr;
+            resp["event"] = String(evStr);
             if (lockState()) {
                 DisplayScreenSnapshot snap;
                 _displayMenu->exportSnapshot(snap);
                 appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
-                appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
+                appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot, true);
                 resp["webUiActive"] = (_lifecycle != nullptr) && _lifecycle->isActive();
+                resp["sleeping"] = (_mascot != nullptr) && _mascot->isSleeping();
+                resp["sleepTimeoutSec"] = (_config != nullptr) ? _config->sleepTimeoutSec() : 30;
+                resp["sleepRemainingSec"] = _displayMenu->sleepRemainingSec();
                 unlockState();
             }
             sendJsonDoc(request, 200, resp);
@@ -1781,17 +1257,18 @@ bool WebUiServer::startServer(uint32_t nowMs) {
                 const ModuleStatus st = m->status();
                 const UiModuleControl* ctrl = findControl(m->id());
                 JsonObject obj = arr.add<JsonObject>();
-                obj["id"] = m->id();
-                obj["name"] = m->name();
+                obj["id"] = String(m->id());
+                obj["name"] = String(m->name());
                 obj["enabled"] = m->isEnabled();
                 obj["connected"] = m->isConnected();
                 obj["busy"] = (ctrl != nullptr && ctrl->isBusy != nullptr) && ctrl->isBusy(ctrl->ctx);
-                obj["summary"] = st.summary;
+                obj["summary"] = String(st.summary);
                 JsonArray acts = obj["actions"].to<JsonArray>();
                 if (ctrl != nullptr && ctrl->actionCount != nullptr && ctrl->actionLabel != nullptr) {
                     const size_t ac = ctrl->actionCount(ctrl->ctx);
                     for (size_t j = 0; j < ac; ++j) {
-                        acts.add(ctrl->actionLabel(ctrl->ctx, j));
+                        const char* lbl = ctrl->actionLabel(ctrl->ctx, j);
+                        acts.add(String(lbl != nullptr ? lbl : "Action"));
                     }
                 }
             }
@@ -1845,13 +1322,20 @@ bool WebUiServer::startServer(uint32_t nowMs) {
                     _mascot->triggerFromModule(id, false);
                 }
                 const bool saved = _config->save();
+                if (_displayMenu != nullptr) {
+                    _displayMenu->forceRedraw();
+                    DisplayScreenSnapshot snap;
+                    _displayMenu->exportSnapshot(snap);
+                    appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
+                }
+                appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
                 resp["ok"] = cfgOk || regOk;
-                resp["id"] = id;
+                resp["id"] = String(id);
                 resp["enabled"] = enabledVal;
                 resp["saved"] = saved;
                 if (mod != nullptr) {
                     resp["connected"] = mod->isConnected();
-                    resp["summary"] = mod->status().summary;
+                    resp["summary"] = String(mod->status().summary);
                 }
                 unlockState();
                 sendJsonDoc(request, (cfgOk || regOk) ? 200 : 404, resp);
@@ -1898,11 +1382,18 @@ bool WebUiServer::startServer(uint32_t nowMs) {
                 } else if (hasIndex && ctrl->triggerAction != nullptr) {
                     ok = ctrl->triggerAction(ctrl->ctx, idx, msg, sizeof(msg));
                 }
+                if (_displayMenu != nullptr) {
+                    _displayMenu->forceRedraw();
+                    DisplayScreenSnapshot snap;
+                    _displayMenu->exportSnapshot(snap);
+                    appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
+                }
+                appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
                 resp["ok"] = ok;
-                resp["id"] = id;
-                resp["message"] = msg;
+                resp["id"] = String(id);
+                resp["message"] = String(msg);
                 resp["busy"] = (ctrl->isBusy != nullptr) && ctrl->isBusy(ctrl->ctx);
-                resp["summary"] = mod->status().summary;
+                resp["summary"] = String(mod->status().summary);
                 unlockState();
                 sendJsonDoc(request, ok ? 200 : 400, resp);
                 return;
@@ -1992,7 +1483,7 @@ bool WebUiServer::startServer(uint32_t nowMs) {
                 unlockState();
                 resp["ok"] = true;
                 resp["saved"] = saved;
-                resp["signal"] = signal;
+                resp["signal"] = String(signal);
                 resp["gpio"] = gpioVal;
                 resp["message"] = "Pin updated and saved (reboot to apply).";
                 sendJsonDoc(request, 200, resp);
@@ -2017,8 +1508,8 @@ bool WebUiServer::startServer(uint32_t nowMs) {
             const MascotScenarioMeta& m = MascotAnimator::scenarioMeta(i);
             JsonObject obj = arr.add<JsonObject>();
             obj["id"] = static_cast<unsigned>(m.id);
-            obj["name"] = m.name;
-            obj["statusText"] = m.statusText;
+            obj["name"] = String(m.name);
+            obj["statusText"] = String(m.statusText);
             obj["frames"] = m.frameCount;
             obj["fps"] = m.fps;
             obj["defaultOneShot"] = m.defaultOneShot;
@@ -2026,68 +1517,41 @@ bool WebUiServer::startServer(uint32_t nowMs) {
         sendJsonDoc(request, 200, doc);
     });
 
-    _impl->server->on("/api/mascot/atlas", HTTP_GET, [this](AsyncWebServerRequest* request) {
+    _impl->server->on("/api/mascot/scenario", HTTP_GET, [this](AsyncWebServerRequest* request) {
         noteHttpActivity();
-        AsyncResponseStream* stream =
-            request->beginResponseStream("application/json; charset=utf-8", 88064);
-        if (stream == nullptr) {
-            request->send(503, "application/json; charset=utf-8",
-                          "{\"ok\":false,\"message\":\"Stream allocation failed\"}");
+        String nameArg;
+        if (request->hasParam("name")) {
+            nameArg = request->getParam("name")->value();
+        } else {
+            nameArg = "IDLE_CHILL";
+        }
+        const MascotScenarioMeta* meta = MascotAnimator::findScenario(nameArg.c_str());
+        if (meta == nullptr) {
+            request->send(404, "application/json; charset=utf-8",
+                          "{\"ok\":false,\"message\":\"Unknown BOBO scenario\"}");
             return;
         }
-        stream->addHeader("Cache-Control", "public, max-age=3600");
-
-        static constexpr char kHex[] = "0123456789abcdef";
-        stream->printf("{\"width\":%u,\"height\":%u,\"scenarios\":[",
-                       static_cast<unsigned>(MASCOT_WIDTH),
-                       static_cast<unsigned>(MASCOT_HEIGHT));
-
-        const size_t scCount = MascotAnimator::scenarioCount();
-        for (size_t i = 0; i < scCount; ++i) {
-            const MascotScenarioMeta& m = MascotAnimator::scenarioMeta(i);
-            if (i > 0) {
-                stream->print(',');
-            }
-            stream->printf("{\"id\":%u,\"name\":", static_cast<unsigned>(m.id));
-            writeJsonEscaped(*stream, m.name);
-            stream->print(",\"statusText\":");
-            writeJsonEscaped(*stream, m.statusText);
-            stream->printf(",\"fps\":%u,\"defaultOneShot\":%s,\"frames\":[",
-                           static_cast<unsigned>(m.fps),
-                           m.defaultOneShot ? "true" : "false");
-
-            const uint8_t* const* frameTable = m.frames;
-            for (uint8_t f = 0; f < m.frameCount; ++f) {
-                if (f > 0) {
-                    stream->print(',');
-                }
-                const uint8_t* frameData =
-                    reinterpret_cast<const uint8_t*>(pgm_read_ptr(&frameTable[f]));
-                stream->print('"');
-                if (frameData != nullptr) {
-                    char chunk[65] = {};
-                    size_t cPos = 0;
-                    for (size_t b = 0; b < MASCOT_FRAME_BYTES; ++b) {
-                        const uint8_t v = pgm_read_byte(&frameData[b]);
-                        chunk[cPos++] = kHex[(v >> 4) & 0x0F];
-                        chunk[cPos++] = kHex[v & 0x0F];
-                        if (cPos == 64) {
-                            chunk[cPos] = '\0';
-                            stream->print(chunk);
-                            cPos = 0;
-                        }
-                    }
-                    if (cPos > 0) {
-                        chunk[cPos] = '\0';
-                        stream->print(chunk);
-                    }
-                }
-                stream->print('"');
-            }
-            stream->print("]}");
+        char* jsonBuf = nullptr;
+        size_t jsonLen = 0;
+        if (!buildMascotScenarioJsonInPsram(*meta, jsonBuf, jsonLen) || jsonBuf == nullptr) {
+            request->send(503, "application/json; charset=utf-8",
+                          "{\"ok\":false,\"message\":\"Scenario buffer allocation failed\"}");
+            return;
         }
-        stream->print("]}");
-        request->send(stream);
+        std::shared_ptr<char> owner(jsonBuf, [](char* p) { PsramAllocator::free(p); });
+        sendChunkedJson(request, owner, owner.get(), jsonLen);
+    });
+
+    _impl->server->on("/api/mascot/atlas", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        noteHttpActivity();
+        if (_impl->atlasBuf == nullptr || _impl->atlasLen == 0) {
+            if (!buildMascotAtlasJsonInPsram(_impl->atlasBuf, _impl->atlasLen)) {
+                request->send(503, "application/json; charset=utf-8",
+                              "{\"ok\":false,\"message\":\"Atlas PSRAM allocation failed\"}");
+                return;
+            }
+        }
+        sendChunkedJson(request, std::shared_ptr<char>(), _impl->atlasBuf, _impl->atlasLen);
     });
 
     _impl->server->on(
@@ -2106,10 +1570,24 @@ bool WebUiServer::startServer(uint32_t nowMs) {
             if (lockState()) {
                 if (hasBody && (body["auto"] | false)) {
                     const bool webActive = (_lifecycle != nullptr) && _lifecycle->isActive();
-                    _mascot->setSystemState(_telemetry.lowBattery, webActive);
+                    if (_displayMenu != nullptr) {
+                        _displayMenu->showHome();
+                        _displayMenu->resetIdleTimer(millis());
+                    }
+                    _mascot->setMenuPreview(false);
+                    _mascot->setSleeping(false);
+                    _mascot->setSystemState(false, webActive);
                     resp["ok"] = true;
-                    resp["scenario"] = _mascot->scenarioMeta().name;
-                    resp["statusLine"] = _mascot->statusLine();
+                    resp["sleeping"] = _mascot->isSleeping();
+                    resp["sleepTimeoutSec"] = (_config != nullptr) ? _config->sleepTimeoutSec() : 30;
+                    resp["sleepRemainingSec"] = (_displayMenu != nullptr) ? _displayMenu->sleepRemainingSec() : 0;
+                    appendMascotJson(resp.as<JsonObject>(), _mascot);
+                    appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
+                    if (_displayMenu != nullptr) {
+                        DisplayScreenSnapshot snap;
+                        _displayMenu->exportSnapshot(snap);
+                        appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
+                    }
                     unlockState();
                     sendJsonDoc(request, 200, resp);
                     return;
@@ -2119,16 +1597,144 @@ bool WebUiServer::startServer(uint32_t nowMs) {
                 if (!MascotAnimator::findScenario(name, sc)) {
                     unlockState();
                     resp["ok"] = false;
-                    resp["message"] = "Unknown Senti scenario";
+                    resp["message"] = "Unknown BOBO scenario";
                     sendJsonDoc(request, 404, resp);
                     return;
                 }
+                if (_displayMenu != nullptr) {
+                    _displayMenu->showHome();
+                    if (sc != MascotScenario::SLEEP) {
+                        _displayMenu->resetIdleTimer(millis());
+                    }
+                }
+                _mascot->setMenuPreview(false);
+                _mascot->setSleeping(sc == MascotScenario::SLEEP);
                 _mascot->setScenario(sc);
+                if (_displayMenu != nullptr) {
+                    _displayMenu->forceRedraw();
+                }
                 resp["ok"] = true;
-                resp["scenario"] = _mascot->scenarioMeta().name;
-                resp["statusLine"] = _mascot->statusLine();
+                resp["sleeping"] = _mascot->isSleeping();
+                resp["sleepTimeoutSec"] = (_config != nullptr) ? _config->sleepTimeoutSec() : 30;
+                resp["sleepRemainingSec"] = (_displayMenu != nullptr) ? _displayMenu->sleepRemainingSec() : 0;
+                appendMascotJson(resp.as<JsonObject>(), _mascot);
+                appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
+                if (_displayMenu != nullptr) {
+                    DisplayScreenSnapshot snap;
+                    _displayMenu->exportSnapshot(snap);
+                    appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
+                }
                 unlockState();
                 sendJsonDoc(request, 200, resp);
+                return;
+            }
+            resp["ok"] = false;
+            resp["message"] = "State busy";
+            sendJsonDoc(request, 503, resp);
+        },
+        nullptr, collectRequestBody);
+
+    _impl->server->on(
+        "/api/settings/sleep", HTTP_POST,
+        [this](AsyncWebServerRequest* request) {
+            noteHttpActivity();
+            JsonDocument body;
+            const bool hasBody = parseRequestJsonBody(request, body);
+            JsonDocument resp;
+            if (!hasBody || _config == nullptr) {
+                resp["ok"] = false;
+                resp["message"] = "Expected JSON payload";
+                sendJsonDoc(request, 400, resp);
+                return;
+            }
+
+            if (lockState()) {
+                const char* action = body["action"] | "";
+                if (equalsIgnoreCase(action, "sleep")) {
+                    if (_displayMenu != nullptr) {
+                        _displayMenu->showHome();
+                    }
+                    if (_mascot != nullptr) {
+                        _mascot->setMenuPreview(false);
+                        _mascot->setSleeping(true);
+                    }
+                    if (_displayMenu != nullptr) {
+                        _displayMenu->forceRedraw();
+                    }
+                    resp["ok"] = true;
+                    resp["sleeping"] = (_mascot != nullptr) && _mascot->isSleeping();
+                    resp["sleepTimeoutSec"] = _config->sleepTimeoutSec();
+                    resp["sleepRemainingSec"] = (_displayMenu != nullptr) ? _displayMenu->sleepRemainingSec() : 0;
+                    resp["message"] = "BOBO is now sleeping";
+                    appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
+                    if (_displayMenu != nullptr) {
+                        DisplayScreenSnapshot snap;
+                        _displayMenu->exportSnapshot(snap);
+                        appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
+                    }
+                    unlockState();
+                    sendJsonDoc(request, 200, resp);
+                    return;
+                }
+                if (equalsIgnoreCase(action, "wake")) {
+                    if (_displayMenu != nullptr) {
+                        _displayMenu->showHome();
+                        _displayMenu->resetIdleTimer(millis());
+                    } else if (_mascot != nullptr) {
+                        _mascot->setSleeping(false);
+                    }
+                    resp["ok"] = true;
+                    resp["sleeping"] = (_mascot != nullptr) && _mascot->isSleeping();
+                    resp["sleepTimeoutSec"] = _config->sleepTimeoutSec();
+                    resp["sleepRemainingSec"] = (_displayMenu != nullptr) ? _displayMenu->sleepRemainingSec() : 0;
+                    resp["message"] = "BOBO awakened";
+                    appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
+                    if (_displayMenu != nullptr) {
+                        DisplayScreenSnapshot snap;
+                        _displayMenu->exportSnapshot(snap);
+                        appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
+                    }
+                    unlockState();
+                    sendJsonDoc(request, 200, resp);
+                    return;
+                }
+
+                if (body["sleepTimeoutSec"].isNull()) {
+                    unlockState();
+                    resp["ok"] = false;
+                    resp["message"] = "Missing sleepTimeoutSec or action";
+                    sendJsonDoc(request, 400, resp);
+                    return;
+                }
+
+                const int secInt = body["sleepTimeoutSec"] | -1;
+                if (secInt < 0 || secInt > static_cast<int>(SentinelConfig::MAX_SLEEP_TIMEOUT_SEC)) {
+                    unlockState();
+                    resp["ok"] = false;
+                    resp["message"] = "Timeout out of range (0..3600s)";
+                    sendJsonDoc(request, 400, resp);
+                    return;
+                }
+
+                const bool setOk = _config->setSleepTimeoutSec(static_cast<uint16_t>(secInt));
+                const bool saved = setOk && _config->save();
+                if (_displayMenu != nullptr) {
+                    _displayMenu->resetIdleTimer(millis());
+                }
+                resp["ok"] = setOk;
+                resp["saved"] = saved;
+                resp["sleepTimeoutSec"] = _config->sleepTimeoutSec();
+                resp["sleeping"] = (_mascot != nullptr) && _mascot->isSleeping();
+                resp["sleepRemainingSec"] = (_displayMenu != nullptr) ? _displayMenu->sleepRemainingSec() : 0;
+                resp["message"] = saved ? "Sleep timeout saved" : "Updated in RAM";
+                appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
+                if (_displayMenu != nullptr) {
+                    DisplayScreenSnapshot snap;
+                    _displayMenu->exportSnapshot(snap);
+                    appendScreenSnapshot(resp["screen"].to<JsonObject>(), snap);
+                }
+                unlockState();
+                sendJsonDoc(request, setOk ? 200 : 400, resp);
                 return;
             }
             resp["ok"] = false;
@@ -2791,12 +2397,546 @@ bool WebUiServer::startServer(uint32_t nowMs) {
         },
         nullptr, collectRequestBody);
 
+    _impl->server->on("/api/wifi/status", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        noteHttpActivity();
+        JsonDocument resp;
+        if (_wifiMod == nullptr) {
+            resp["ok"] = false;
+            resp["message"] = "Wi-Fi module unavailable";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        if (lockState()) {
+            const WifiSnifferStats sn = _wifiMod->snifferStats();
+            const WifiDeauthAlert da = _wifiMod->deauthAlert();
+            const WifiWpsResult& wps = _wifiMod->wpsResult();
+            const WifiWpsState wpsSt = _wifiMod->wpsState();
+            const char* wpsLabel = "IDLE";
+            switch (wpsSt) {
+                case WifiWpsState::LISTENING_PBC: wpsLabel = "LISTENING"; break;
+                case WifiWpsState::SUCCESS_WAIT_CHOICE: wpsLabel = "SUCCESS"; break;
+                case WifiWpsState::FAILED: wpsLabel = "FAILED"; break;
+                case WifiWpsState::TIMEOUT: wpsLabel = "TIMEOUT"; break;
+                default: break;
+            }
+            char staIp[20] = {};
+            _wifiMod->staIpStr(staIp, sizeof(staIp));
+
+            resp["ok"] = true;
+            resp["apCount"] = _wifiMod->apCount();
+            resp["cleanestChannel"] = _wifiMod->cleanestChannel();
+            resp["staConnected"] = _wifiMod->isStaConnected();
+            resp["staIp"] = String(staIp);
+            resp["scanning"] = (_wifiMod->status().state == ModuleState::ACTIVE);
+
+            JsonObject snObj = resp["sniffer"].to<JsonObject>();
+            snObj["ch"] = sn.currentChannel;
+            snObj["total"] = sn.totalPackets;
+            snObj["mgmt"] = sn.mgmtPackets;
+            snObj["ctrl"] = sn.ctrlPackets;
+            snObj["data"] = sn.dataPackets;
+            snObj["beacons"] = sn.beaconPackets;
+            snObj["probes"] = sn.probeReqPackets;
+            snObj["deauth"] = sn.deauthPackets;
+            snObj["eapol"] = sn.eapolPackets;
+            snObj["pmkid"] = sn.pmkidCount;
+            snObj["pcapBytes"] = sn.pcapBytesBuffered;
+
+            JsonObject daObj = resp["deauth"].to<JsonObject>();
+            daObj["active"] = da.alertActive;
+            daObj["recent"] = da.recentWindowCount;
+            daObj["total"] = da.totalAlerts;
+            daObj["ch"] = da.alertChannel;
+            daObj["bssid"] = String(da.bssidStr);
+
+            const float dist = _wifiMod->snortyTargetDistanceM();
+            JsonObject srObj = resp["snorty"].to<JsonObject>();
+            srObj["active"] = _wifiMod->isSnortyActive();
+            srObj["targetIdx"] = _wifiMod->snortyTargetIndex();
+            srObj["ssid"] = String(_wifiMod->snortyTargetSsid());
+            srObj["rssi"] = _wifiMod->snortyTargetRssi();
+            srObj["distM"] = dist;
+            srObj["zone"] = WifiModule::distanceZone(dist);
+            srObj["auth"] = WifiModule::authLabel(_wifiMod->snortyTargetAuth());
+            srObj["rating"] = WifiModule::securityRating(_wifiMod->snortyTargetAuth());
+            srObj["ch"] = _wifiMod->snortyTargetChannel();
+            srObj["line"] = String(_wifiMod->snortyCurrentLine());
+
+            JsonObject wpObj = resp["wps"].to<JsonObject>();
+            wpObj["state"] = wpsLabel;
+            wpObj["valid"] = wps.valid;
+            wpObj["ssid"] = String(wps.ssid);
+            wpObj["savedToSd"] = wps.savedToSd;
+            wpObj["sdPath"] = String(wps.sdPath);
+            wpObj["passCleared"] = wps.passCleared;
+            wpObj["pendingPrompt"] = wps.pendingPrompt;
+
+            WifiChannelStat chStats[WifiModule::NUM_CHANNELS] = {};
+            _wifiMod->computeChannelStats(chStats);
+            JsonArray spec = resp["spectrum"].to<JsonArray>();
+            for (size_t i = 0; i < WifiModule::NUM_CHANNELS; ++i) {
+                JsonObject c = spec.add<JsonObject>();
+                c["ch"] = chStats[i].channel;
+                c["aps"] = chStats[i].apCount;
+                c["peakRssi"] = chStats[i].peakRssi;
+                c["pkts"] = chStats[i].pktCount;
+                c["score"] = chStats[i].congestionScore;
+            }
+            unlockState();
+            sendJsonDoc(request, 200, resp);
+            return;
+        }
+        resp["ok"] = false;
+        resp["message"] = "State busy";
+        sendJsonDoc(request, 503, resp);
+    });
+
+    _impl->server->on("/api/wifi/audit", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        noteHttpActivity();
+        JsonDocument resp;
+        if (_wifiMod == nullptr) {
+            resp["ok"] = false;
+            resp["message"] = "Wi-Fi module unavailable";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        std::unique_ptr<WifiPacketSummary[]> pkts(new WifiPacketSummary[20]());
+        std::unique_ptr<WifiClientProbe[]> probes(new WifiClientProbe[16]());
+        if (!pkts || !probes) {
+            resp["ok"] = false;
+            resp["message"] = "Out of memory";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        if (lockState()) {
+            resp["ok"] = true;
+            const WifiApRecord* aps = _wifiMod->apRecords();
+            const size_t apCnt = _wifiMod->apCount();
+            JsonArray apArr = resp["aps"].to<JsonArray>();
+            for (size_t i = 0; i < apCnt && aps != nullptr; ++i) {
+                JsonObject o = apArr.add<JsonObject>();
+                char bssidStr[18] = {};
+                std::snprintf(bssidStr, sizeof(bssidStr), "%02X:%02X:%02X:%02X:%02X:%02X",
+                              aps[i].bssid[0], aps[i].bssid[1], aps[i].bssid[2],
+                              aps[i].bssid[3], aps[i].bssid[4], aps[i].bssid[5]);
+                const float d = WifiModule::estimateDistanceMeters(aps[i].rssi);
+                o["idx"] = i;
+                o["ssid"] = String(aps[i].ssid);
+                o["bssid"] = String(bssidStr);
+                o["rssi"] = aps[i].rssi;
+                o["ch"] = aps[i].channel;
+                o["auth"] = WifiModule::authLabel(aps[i].authMode);
+                o["rating"] = WifiModule::securityRating(aps[i].authMode);
+                o["distM"] = d;
+                o["zone"] = WifiModule::distanceZone(d);
+                o["wps"] = aps[i].wpsFlag;
+            }
+
+            const size_t pktCnt = _wifiMod->copyPacketLog(pkts.get(), 20);
+            JsonArray pktArr = resp["pkts"].to<JsonArray>();
+            for (size_t i = 0; i < pktCnt; ++i) {
+                JsonObject o = pktArr.add<JsonObject>();
+                o["tsMs"] = pkts[i].tsMs;
+                o["ch"] = pkts[i].channel;
+                o["rssi"] = pkts[i].rssi;
+                o["kind"] = String(pkts[i].kind);
+                o["mac"] = String(pkts[i].srcMac);
+                o["info"] = String(pkts[i].info);
+            }
+
+            const size_t prCnt = _wifiMod->copyClientProbes(probes.get(), 16);
+            JsonArray prArr = resp["probes"].to<JsonArray>();
+            for (size_t i = 0; i < prCnt; ++i) {
+                JsonObject o = prArr.add<JsonObject>();
+                o["mac"] = String(probes[i].mac);
+                o["ssid"] = String(probes[i].probedSsid);
+                o["rssi"] = probes[i].rssi;
+                o["ch"] = probes[i].channel;
+            }
+            unlockState();
+            sendJsonDoc(request, 200, resp);
+            return;
+        }
+        resp["ok"] = false;
+        resp["message"] = "State busy";
+        sendJsonDoc(request, 503, resp);
+    });
+
+    _impl->server->on(
+        "/api/wifi/snorty", HTTP_POST,
+        [this](AsyncWebServerRequest* request) {
+            noteHttpActivity();
+            JsonDocument body;
+            const bool hasBody = parseRequestJsonBody(request, body);
+            JsonDocument resp;
+            if (_wifiMod == nullptr || !hasBody) {
+                resp["ok"] = false;
+                resp["message"] = "Missing Wi-Fi or payload";
+                sendJsonDoc(request, 400, resp);
+                return;
+            }
+            const char* act = body["action"] | "start";
+            bool ok = false;
+            if (lockState()) {
+                if (equalsIgnoreCase(act, "stop")) {
+                    _wifiMod->stopSnorty();
+                    if (_mascot != nullptr) {
+                        _mascot->triggerFromModule("snorty", false);
+                    }
+                    ok = true;
+                    resp["message"] = "Snorty stopped";
+                } else if (equalsIgnoreCase(act, "next")) {
+                    ok = _wifiMod->selectNextSnortyTarget();
+                    resp["message"] = ok ? "Target switched" : "No cached APs";
+                } else if (equalsIgnoreCase(act, "scan")) {
+                    ok = _wifiMod->startScan();
+                    resp["message"] = ok ? "Scan started" : "Scan failed";
+                } else {
+                    const int32_t idx = body["index"] | -1;
+                    ok = _wifiMod->startSnorty(idx);
+                    if (ok && _mascot != nullptr) {
+                        _mascot->triggerFromModule("snorty", true);
+                    }
+                    resp["message"] = ok ? "Snorty active" : "Snorty start failed";
+                }
+                resp["ok"] = ok;
+                resp["active"] = _wifiMod->isSnortyActive();
+                resp["ssid"] = String(_wifiMod->snortyTargetSsid());
+                resp["rssi"] = _wifiMod->snortyTargetRssi();
+                resp["distM"] = _wifiMod->snortyTargetDistanceM();
+                resp["line"] = String(_wifiMod->snortyCurrentLine());
+                appendMascotJson(resp["mascot"].to<JsonObject>(), _mascot);
+                unlockState();
+                sendJsonDoc(request, ok ? 200 : 400, resp);
+                return;
+            }
+            resp["ok"] = false;
+            resp["message"] = "State busy";
+            sendJsonDoc(request, 503, resp);
+        },
+        nullptr, collectRequestBody);
+
+    _impl->server->on(
+        "/api/wifi/wps", HTTP_POST,
+        [this](AsyncWebServerRequest* request) {
+            noteHttpActivity();
+            JsonDocument body;
+            const bool hasBody = parseRequestJsonBody(request, body);
+            JsonDocument resp;
+            if (_wifiMod == nullptr || !hasBody) {
+                resp["ok"] = false;
+                resp["message"] = "Missing Wi-Fi or payload";
+                sendJsonDoc(request, 400, resp);
+                return;
+            }
+            const char* act = body["action"] | "";
+            if (lockState()) {
+                bool ok = false;
+                if (equalsIgnoreCase(act, "start")) {
+                    ok = _wifiMod->startWpsPbc();
+                    if (ok && _mascot != nullptr) {
+                        _mascot->triggerFromModule("wps", true);
+                    }
+                    resp["message"] = ok ? "Press router WPS button!" : "WPS start failed";
+                } else if (equalsIgnoreCase(act, "stop")) {
+                    _wifiMod->stopWpsPbc();
+                    if (_mascot != nullptr) {
+                        _mascot->triggerFromModule("wps", false);
+                    }
+                    ok = true;
+                    resp["message"] = "WPS PBC stopped";
+                } else if (equalsIgnoreCase(act, "reveal")) {
+                    const WifiWpsResult& res = _wifiMod->wpsResult();
+                    ok = res.valid;
+                    resp["valid"] = res.valid;
+                    resp["ssid"] = String(res.ssid);
+                    resp["savedToSd"] = res.savedToSd;
+                    resp["sdPath"] = String(res.sdPath);
+                    resp["passCleared"] = res.passCleared;
+                    if (res.valid && !res.savedToSd && !res.passCleared) {
+                        resp["pass"] = String(res.pass);
+                    } else {
+                        resp["pass"] = "";
+                    }
+                    _wifiMod->clearWpsPromptFlag();
+                    if ((body["autoClear"] | false) && !res.savedToSd) {
+                        _wifiMod->clearWpsTempRam();
+                        resp["autoCleared"] = true;
+                    }
+                    resp["message"] = res.valid ? "WPS result loaded" : "No WPS credentials available";
+                } else if (equalsIgnoreCase(act, "clear")) {
+                    _wifiMod->clearWpsTempRam();
+                    ok = true;
+                    resp["message"] = "WPS temporary RAM wiped";
+                } else if (equalsIgnoreCase(act, "deauth_clear")) {
+                    _wifiMod->clearDeauthAlert();
+                    ok = true;
+                    resp["message"] = "Deauth alert cleared";
+                } else {
+                    resp["message"] = "Unknown action";
+                }
+                resp["ok"] = ok;
+                unlockState();
+                sendJsonDoc(request, ok ? 200 : 400, resp);
+                return;
+            }
+            resp["ok"] = false;
+            resp["message"] = "State busy";
+            sendJsonDoc(request, 503, resp);
+        },
+        nullptr, collectRequestBody);
+
+    _impl->server->on("/api/wifi/lan", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        noteHttpActivity();
+        JsonDocument resp;
+        if (_wifiMod == nullptr) {
+            resp["ok"] = false;
+            resp["message"] = "Wi-Fi module unavailable";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        std::unique_ptr<WifiLanHost[]> hosts(new WifiLanHost[WifiModule::MAX_LAN_HOSTS]());
+        if (!hosts) {
+            resp["ok"] = false;
+            resp["message"] = "Out of memory";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        if (lockState()) {
+            char ipBuf[20] = {};
+            _wifiMod->staIpStr(ipBuf, sizeof(ipBuf));
+            resp["ok"] = true;
+            resp["staConnected"] = _wifiMod->isStaConnected();
+            resp["staIp"] = String(ipBuf);
+            resp["scanning"] = _wifiMod->isLanScanning();
+            resp["progressPct"] = _wifiMod->lanScanProgressPct();
+            const size_t n = _wifiMod->copyLanHosts(hosts.get(), WifiModule::MAX_LAN_HOSTS);
+            JsonArray arr = resp["hosts"].to<JsonArray>();
+            for (size_t i = 0; i < n; ++i) {
+                JsonObject h = arr.add<JsonObject>();
+                h["ip"] = String(hosts[i].ip);
+                h["latencyMs"] = hosts[i].latencyMs;
+                JsonArray p = h["ports"].to<JsonArray>();
+                for (uint8_t j = 0; j < hosts[i].portCount; ++j) {
+                    p.add(hosts[i].ports[j]);
+                }
+            }
+            unlockState();
+            sendJsonDoc(request, 200, resp);
+            return;
+        }
+        resp["ok"] = false;
+        resp["message"] = "State busy";
+        sendJsonDoc(request, 503, resp);
+    });
+
+    _impl->server->on(
+        "/api/wifi/lan", HTTP_POST,
+        [this](AsyncWebServerRequest* request) {
+            noteHttpActivity();
+            JsonDocument body;
+            const bool hasBody = parseRequestJsonBody(request, body);
+            JsonDocument resp;
+            if (_wifiMod == nullptr || !hasBody) {
+                resp["ok"] = false;
+                resp["message"] = "Missing Wi-Fi or payload";
+                sendJsonDoc(request, 400, resp);
+                return;
+            }
+            const char* act = body["action"] | "";
+            if (lockState()) {
+                bool ok = false;
+                if (equalsIgnoreCase(act, "connect")) {
+                    ok = _wifiMod->connectSta(body["ssid"] | "", body["pass"] | "");
+                    resp["message"] = ok ? "Connecting STA..." : "STA connect failed";
+                } else if (equalsIgnoreCase(act, "disconnect")) {
+                    _wifiMod->disconnectSta();
+                    ok = true;
+                    resp["message"] = "STA disconnected";
+                } else if (equalsIgnoreCase(act, "scan")) {
+                    ok = _wifiMod->startLanScan();
+                    resp["message"] = ok ? "LAN scan started" : "Connect STA first";
+                } else if (equalsIgnoreCase(act, "stop")) {
+                    _wifiMod->stopLanScan();
+                    ok = true;
+                    resp["message"] = "LAN scan stopped";
+                } else {
+                    resp["message"] = "Unknown LAN action";
+                }
+                resp["ok"] = ok;
+                unlockState();
+                sendJsonDoc(request, ok ? 200 : 400, resp);
+                return;
+            }
+            resp["ok"] = false;
+            resp["message"] = "State busy";
+            sendJsonDoc(request, 503, resp);
+        },
+        nullptr, collectRequestBody);
+
+    _impl->server->on("/api/ble/devices", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        noteHttpActivity();
+        JsonDocument resp;
+        const UiModuleControl* ctrl = findControl("ble");
+        if (ctrl == nullptr || ctrl->executeCommand == nullptr) {
+            resp["ok"] = false;
+            resp["message"] = "BLE module unavailable";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        std::unique_ptr<char[]> jsonBuf(new char[3072]());
+        if (!jsonBuf) {
+            resp["ok"] = false;
+            resp["message"] = "Out of memory";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        bool ok = false;
+        if (lockState()) {
+            ok = ctrl->executeCommand(ctrl->ctx, "devices_json", jsonBuf.get(), 3072);
+            resp["busy"] = (ctrl->isBusy != nullptr) && ctrl->isBusy(ctrl->ctx);
+            unlockState();
+        } else {
+            resp["ok"] = false;
+            resp["message"] = "State busy";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        resp["ok"] = ok;
+        JsonDocument devsDoc;
+        if (deserializeJson(devsDoc, jsonBuf.get()) == DeserializationError::Ok && devsDoc.is<JsonArray>()) {
+            resp["devices"] = devsDoc.as<JsonArray>();
+        } else {
+            resp["devices"].to<JsonArray>();
+        }
+        sendJsonDoc(request, 200, resp);
+    });
+
+    _impl->server->on("/api/usbhid/scripts", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        noteHttpActivity();
+        JsonDocument resp;
+        const UiModuleControl* ctrl = findControl("usbhid");
+        if (ctrl == nullptr || ctrl->executeCommand == nullptr) {
+            resp["ok"] = false;
+            resp["message"] = "USB HID unavailable";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        std::unique_ptr<char[]> jsonBuf(new char[2048]());
+        if (!jsonBuf) {
+            resp["ok"] = false;
+            resp["message"] = "Out of memory";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        bool ok = false;
+        if (lockState()) {
+            ctrl->executeCommand(ctrl->ctx, "scan", nullptr, 0);
+            ok = ctrl->executeCommand(ctrl->ctx, "scripts_json", jsonBuf.get(), 2048);
+            resp["busy"] = (ctrl->isBusy != nullptr) && ctrl->isBusy(ctrl->ctx);
+            unlockState();
+        } else {
+            resp["ok"] = false;
+            resp["message"] = "State busy";
+            sendJsonDoc(request, 503, resp);
+            return;
+        }
+        resp["ok"] = ok;
+        JsonDocument scDoc;
+        if (deserializeJson(scDoc, jsonBuf.get()) == DeserializationError::Ok && scDoc.is<JsonArray>()) {
+            resp["scripts"] = scDoc.as<JsonArray>();
+        } else {
+            resp["scripts"].to<JsonArray>();
+        }
+        sendJsonDoc(request, 200, resp);
+    });
+
+    _impl->server->on(
+        "/api/usbhid/save", HTTP_POST,
+        [this](AsyncWebServerRequest* request) {
+            noteHttpActivity();
+            JsonDocument body;
+            JsonDocument resp;
+            if (!parseRequestJsonBody(request, body) || _storage == nullptr) {
+                resp["ok"] = false;
+                resp["message"] = "Expected JSON payload";
+                sendJsonDoc(request, 400, resp);
+                return;
+            }
+            const char* rawName = body["name"] | "";
+            const char* script = body["script"] | "";
+            if (rawName[0] == '\0' || std::strstr(rawName, "..") != nullptr ||
+                std::strchr(rawName, '/') != nullptr || std::strchr(rawName, '\\') != nullptr) {
+                resp["ok"] = false;
+                resp["message"] = "Invalid script filename";
+                sendJsonDoc(request, 400, resp);
+                return;
+            }
+            char path[128] = {};
+            std::snprintf(path, sizeof(path), "/ducky/%.80s", rawName);
+            const StorageTarget target = _storage->isSdMounted() ? StorageTarget::SD : StorageTarget::LITTLEFS;
+            bool ok = false;
+            if (lockState()) {
+                _storage->mkdir(target, "/ducky");
+                ok = _storage->writeTextFile(target, path, script, false);
+                const UiModuleControl* ctrl = findControl("usbhid");
+                if (ok && ctrl != nullptr && ctrl->executeCommand != nullptr) {
+                    ctrl->executeCommand(ctrl->ctx, "scan", nullptr, 0);
+                }
+                unlockState();
+            }
+            resp["ok"] = ok;
+            resp["path"] = String(path);
+            resp["sd"] = (target == StorageTarget::SD);
+            resp["message"] = ok ? "Saved DuckyScript" : "Save failed";
+            sendJsonDoc(request, ok ? 200 : 500, resp);
+        },
+        nullptr, collectRequestBody);
+
+    _impl->server->on(
+        "/api/usbhid/run", HTTP_POST,
+        [this](AsyncWebServerRequest* request) {
+            noteHttpActivity();
+            JsonDocument body;
+            JsonDocument resp;
+            const UiModuleControl* ctrl = findControl("usbhid");
+            if (!parseRequestJsonBody(request, body) || ctrl == nullptr || ctrl->executeCommand == nullptr) {
+                resp["ok"] = false;
+                resp["message"] = "USB HID or payload unavailable";
+                sendJsonDoc(request, 400, resp);
+                return;
+            }
+            const char* act = body["action"] | "";
+            const char* path = body["path"] | "";
+            const char* script = body["script"] | "";
+            char msg[128] = {};
+            bool ok = false;
+            if (lockState()) {
+                if (equalsIgnoreCase(act, "abort") || equalsIgnoreCase(act, "stop")) {
+                    ok = ctrl->executeCommand(ctrl->ctx, "abort", msg, sizeof(msg));
+                } else if (path[0] != '\0') {
+                    String cmd = String("run ") + String(path);
+                    ok = ctrl->executeCommand(ctrl->ctx, cmd.c_str(), msg, sizeof(msg));
+                } else if (script[0] != '\0') {
+                    String cmd = String("exec ") + String(script);
+                    ok = ctrl->executeCommand(ctrl->ctx, cmd.c_str(), msg, sizeof(msg));
+                } else {
+                    std::snprintf(msg, sizeof(msg), "Provide path or script");
+                }
+                unlockState();
+            }
+            resp["ok"] = ok;
+            resp["message"] = String(msg);
+            sendJsonDoc(request, ok ? 200 : 400, resp);
+        },
+        nullptr, collectRequestBody);
+
     _impl->server->on("/api/system/reboot", HTTP_POST, [this](AsyncWebServerRequest* request) {
         noteHttpActivity();
         scheduleReboot(250);
         JsonDocument resp;
         resp["ok"] = true;
-        resp["message"] = "Rebooting ESP32-S3 in 250ms...";
+        resp["message"] = "Rebooting BOBO-S3 in 250ms...";
         sendJsonDoc(request, 200, resp);
     });
 
@@ -2814,11 +2954,19 @@ bool WebUiServer::startServer(uint32_t nowMs) {
     _lastHttpActivityMs = nowMs;
     _lastBroadcastMs = nowMs;
     _lastClientCount = 0;
+    _lastBroadcastRevision = 0;
+    _lastBroadcastScenario = 255U;
+    _lastBroadcastFrame = 255U;
+    _lastBroadcastSleeping = false;
     return true;
 #else
     (void)nowMs;
     _running = true;
     _lastBroadcastMs = nowMs;
+    _lastBroadcastRevision = 0;
+    _lastBroadcastScenario = 255U;
+    _lastBroadcastFrame = 255U;
+    _lastBroadcastSleeping = false;
     std::snprintf(_ipStr, sizeof(_ipStr), "127.0.0.1");
     return true;
 #endif
@@ -2847,15 +2995,14 @@ void WebUiServer::stopServer() {
     _running = false;
     _hasHttpActivity = false;
     _lastClientCount = 0;
+    _lastBroadcastRevision = 0;
+    _lastBroadcastScenario = 255U;
+    _lastBroadcastFrame = 255U;
+    _lastBroadcastSleeping = false;
     std::snprintf(_ipStr, sizeof(_ipStr), "0.0.0.0");
 }
 
-void WebUiServer::broadcastStatusIfReady(uint32_t nowMs) {
-    if (static_cast<uint32_t>(nowMs - _lastBroadcastMs) < WS_BROADCAST_INTERVAL_MS) {
-        return;
-    }
-    _lastBroadcastMs = nowMs;
-
+void WebUiServer::broadcastStatusIfReady(uint32_t nowMs, bool force) {
 #if !defined(UNIT_TEST) && defined(ARDUINO)
     if (_impl == nullptr || _impl->ws == nullptr || _impl->ws->count() == 0) {
         return;
@@ -2863,34 +3010,67 @@ void WebUiServer::broadcastStatusIfReady(uint32_t nowMs) {
     if (!_impl->ws->availableForWriteAll()) {
         return;
     }
+    if (!lockState()) {
+        return;
+    }
+
+    const uint32_t curRev = (_displayMenu != nullptr) ? _displayMenu->stateRevision() : 0;
+    const uint8_t curSc = (_mascot != nullptr) ? static_cast<uint8_t>(_mascot->currentScenario()) : 255U;
+    const uint8_t curFrame = (_mascot != nullptr) ? _mascot->currentFrameIndex() : 255U;
+    const bool curSlp = (_mascot != nullptr) ? _mascot->isSleeping() : false;
+    const bool stateChanged = (curRev != _lastBroadcastRevision) ||
+                              (curSc != _lastBroadcastScenario) ||
+                              (curSlp != _lastBroadcastSleeping);
+    const bool frameChanged = (curFrame != _lastBroadcastFrame);
+    const uint32_t elapsed = static_cast<uint32_t>(nowMs - _lastBroadcastMs);
+    const bool due = force || ((stateChanged || frameChanged)
+                                   ? (elapsed >= WS_MIRROR_MIN_INTERVAL_MS)
+                                   : (elapsed >= WS_BROADCAST_INTERVAL_MS));
+    if (!due) {
+        unlockState();
+        return;
+    }
+
+    _lastBroadcastMs = nowMs;
+    _lastBroadcastRevision = curRev;
+    _lastBroadcastScenario = curSc;
+    _lastBroadcastFrame = curFrame;
+    _lastBroadcastSleeping = curSlp;
 
     JsonDocument doc;
     doc["type"] = "status";
-    doc["ip"] = _ipStr;
+    doc["ip"] = String(_ipStr);
     doc["psramFreeKb"] = ESP.getFreePsram() / 1024UL;
     doc["psramTotalKb"] = ESP.getPsramSize() / 1024UL;
     doc["heapFreeKb"] = ESP.getFreeHeap() / 1024UL;
-    doc["batteryMv"] = _telemetry.batteryMv;
-    doc["batteryPct"] = _telemetry.batteryPct;
-
-    if (lockState()) {
-        doc["activeClients"] = (_lifecycle != nullptr) ? _lifecycle->activeClients() : 0;
-        appendMascotJson(doc["mascot"].to<JsonObject>(), _mascot);
-        if (_displayMenu != nullptr) {
-            DisplayScreenSnapshot snap;
-            _displayMenu->exportSnapshot(snap);
-            appendScreenSnapshot(doc["screen"].to<JsonObject>(), snap);
-        }
-        if (_registry != nullptr) {
-            IModule* vis[ModuleRegistry::MAX_MODULES] = {nullptr};
-            doc["visibleModules"] = _registry->getVisibleModules(vis, ModuleRegistry::MAX_MODULES);
-            doc["totalModules"] = _registry->count();
-        }
-        unlockState();
+    doc["batteryMv"] = 0;
+    doc["batteryPct"] = 0;
+    doc["sleepTimeoutSec"] = (_config != nullptr)
+                                 ? _config->sleepTimeoutSec()
+                                 : _telemetry.sleepTimeoutSec;
+    doc["sleeping"] = curSlp;
+    doc["sleepRemainingSec"] = (_displayMenu != nullptr)
+                                   ? _displayMenu->sleepRemainingSec()
+                                   : _telemetry.sleepRemainingSec;
+    doc["activeClients"] = (_lifecycle != nullptr) ? _lifecycle->activeClients() : 0;
+    appendMascotJson(doc["mascot"].to<JsonObject>(), _mascot, true);
+    if (_displayMenu != nullptr) {
+        DisplayScreenSnapshot snap;
+        _displayMenu->exportSnapshot(snap);
+        appendScreenSnapshot(doc["screen"].to<JsonObject>(), snap);
     }
+    if (_registry != nullptr) {
+        IModule* vis[ModuleRegistry::MAX_MODULES] = {nullptr};
+        doc["visibleModules"] = _registry->getVisibleModules(vis, ModuleRegistry::MAX_MODULES);
+        doc["totalModules"] = _registry->count();
+    }
+    unlockState();
 
     String out;
     serializeJson(doc, out);
     _impl->ws->textAll(out);
+#else
+    (void)nowMs;
+    (void)force;
 #endif
 }

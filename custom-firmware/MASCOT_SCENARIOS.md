@@ -1,6 +1,6 @@
-# Sentinel-S3 Mascot Specification — **Senti** (Sentinel Cyber-Owl)
+# BOBO-S3 Mascot Specification — **BOBO** (Cyber-Owl)
 
-**Senti** is Sentinel-S3's original Flipper-Zero-style **64×48 1-bit pixel-art Sentinel Cyber-Owl** mascot. She lives in Flash `PROGMEM` as crisp U8g2 XBM frames (**LSB-first per byte, 8 bytes/row × 48 rows = 384 bytes/frame**) and is driven by a non-blocking `millis()` state machine (`MascotAnimator`) with zero `delay()` calls and zero per-frame dynamic allocations.
+**BOBO** is BOBO-S3's original Flipper-Zero-style **64×48 1-bit pixel-art Cyber-Owl** mascot. It lives in Flash `PROGMEM` as crisp U8g2 XBM frames (**LSB-first per byte, 8 bytes/row × 48 rows = 384 bytes/frame**) and is driven by a non-blocking `millis()` state machine (`MascotAnimator`) with zero `delay()` calls and zero per-frame dynamic allocations.
 
 ---
 
@@ -18,8 +18,8 @@
 
 | # | Enum (`MascotScenario`) | Frames | FPS | Mode | Bitmap Bytes | Trigger / System Condition | HUD `statusLine()` | Character Acting & Visual Direction |
 |---|---|---|---|---|---|---|---|---|
-| 0 | `BOOT_SPLASH` | 8 | 8 | One-shot | 3,072 | `MascotAnimator::init()` on firmware boot | `SENTI BOOT` | Dark sleep → visor power-on scanline sweep → one eye blinks open → both eyes wide → dual antenna lightning sparks → double wing salute + sparkles → settled `S3` sentinel salute. |
-| 1 | `IDLE_CHILL` | 10 | 4 | Loop | 3,840 | Default resting state when idle, powered, and Web UI off | `SENTI IDLE` | Calm perch → gentle chest inhale → slow double-blink → curious glance left + left antenna twitch → center → glance right + right antenna twitch → cheerful mini wing bounce → exhale settle. |
+| 0 | `BOOT_SPLASH` | 8 | 8 | One-shot | 3,072 | `MascotAnimator::init()` on firmware boot | `BOBO BOOT` | Dark sleep → visor power-on scanline sweep → one eye blinks open → both eyes wide → dual antenna lightning sparks → double wing salute + sparkles → settled BOBO salute. |
+| 1 | `IDLE_CHILL` | 10 | 4 | Loop | 3,840 | Default resting state when idle, powered, and Web UI off | `BOBO IDLE` | Calm perch → gentle chest inhale → slow double-blink → curious glance left + left antenna twitch → center → glance right + right antenna twitch → cheerful mini wing bounce → exhale settle. |
 | 2 | `SCAN_WIFI` | 8 | 8 | Loop | 3,072 | `triggerFromModule("wifi", true)` / `"portal"` | `WIFI SCAN` | Senti sweeps eyes left/up/right while 4-ring Wi-Fi radar arcs expand above a beacon tower and staggered packet dots stream into her RF ear-antennas. |
 | 3 | `SCAN_BLE` | 8 | 8 | Loop | 3,072 | `triggerFromModule("ble", true)` | `BLE SCAN` | Senti waves her wing toward a pulsing diamond Bluetooth rune (`B`-rune with inverted peak flash), 3-stage concentric scan brackets, and hopping discovery pips. |
 | 4 | `RF_TX_SUBGHZ` | 8 | 10 | Loop | 3,072 | `triggerFromModule("subghz", true)` / `"nrf24"` | `SUBGHZ TX` | Focused `> <` visor charging → twin antenna lightning tips → 4-stage concentric carrier waves firing left & right alongside a 5-bar bouncing spectrum crest. |

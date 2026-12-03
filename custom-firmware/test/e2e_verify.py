@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Sentinel-S3 (ESP32-S3-WROOM-1 N16R8) Unified 4-Tier E2E Verification Suite.
+BOBO-S3 (ESP32-S3-WROOM-1 N16R8) Unified 4-Tier E2E Verification Suite.
 
 Zero third-party dependencies (Python 3.11+ stdlib only).
 Covers Tiers 1-4 across E1, E2, E6, E7, pairwise cross-feature checks (Tier 3),
@@ -720,7 +720,7 @@ class Tier1WorkspaceDocTests(BaseE2ETest):
         doc = self.require_file(CUSTOM_FW_DIR / "ANALYSIS_REPORT.md", "ANALYSIS_REPORT.md")
         low = doc.lower()
         self.assertGreater(len(doc.strip()), 500, "ANALYSIS_REPORT.md appears too short/incomplete")
-        for kw in ("sentinel-s3", "n16r8", "conflict", "port", "rewrite"):
+        for kw in ("bobo-s3", "n16r8", "conflict", "port", "rewrite"):
             self.assertIn(kw, low, f"ANALYSIS_REPORT.md missing required topic '{kw}'")
         self.assertRegex(low, r"workspace|inventory|map", "ANALYSIS_REPORT.md missing workspace inventory")
 
@@ -1015,7 +1015,7 @@ class Tier2DocIntegrityTests(BaseE2ETest):
         doc = self.require_file(CUSTOM_FW_DIR / "ANALYSIS_REPORT.md", "ANALYSIS_REPORT.md").lower()
         ref_dir = self.require_dir(WORKSPACE_ROOT / "reference", "reference")
         repos = [d.name for d in sorted(ref_dir.iterdir()) if d.is_dir()]
-        self.assertEqual(len(repos), 11, f"Expected 11 reference repos, found {len(repos)}")
+        self.assertGreaterEqual(len(repos), 14, f"Expected >= 14 reference repos, found {len(repos)}")
         missing = [name for name in repos if name.lower() not in doc]
         self.assertEqual(missing, [], f"ANALYSIS_REPORT.md omits reference repos: {missing}")
 
@@ -1234,7 +1234,7 @@ class Tier4EndToEndTests(BaseE2ETest):
             required_files.append(CUSTOM_FW_DIR / "src" / "modules" / f"{mod}_module.cpp")
 
         missing = [p.relative_to(CUSTOM_FW_DIR).as_posix() for p in required_files if not p.is_file()]
-        self.assertEqual(missing, [], f"Missing required Sentinel-S3 deliverables: {missing}")
+        self.assertEqual(missing, [], f"Missing required BOBO-S3 deliverables: {missing}")
 
     def test_t4_s5d_combined_test_threshold_audit(self) -> None:
         suite_dir = self.require_dir(CUSTOM_FW_DIR / "test" / "test_e2e_suite", "test_e2e_suite")
@@ -1345,7 +1345,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     global SKIP_PIO
 
     parser = argparse.ArgumentParser(
-        description="Sentinel-S3 4-Tier E2E Verification Suite (Python stdlib unittest)"
+        description="BOBO-S3 4-Tier E2E Verification Suite (Python stdlib unittest)"
     )
     parser.add_argument(
         "--tiers",

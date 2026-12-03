@@ -10,7 +10,7 @@ constexpr int8_t SPI2_MOSI = 11;
 constexpr int8_t SPI2_SCK = 12;
 constexpr int8_t SPI2_MISO = 13;
 
-constexpr int8_t TFT_CS = 10;
+constexpr int8_t TFT_CS = -1;  // Optional SPI TFT CS (set 10 via CLI/WebUI when wiring ST7789; I2C OLED auto-probes on 8/9)
 constexpr int8_t TFT_DC = 7;
 constexpr int8_t TFT_RST = 6;
 constexpr int8_t TFT_BL = 38;
@@ -90,7 +90,7 @@ constexpr bool isForbiddenN16R8Default(int8_t gpio) {
 
 constexpr int8_t kDefaultActivePins[] = {
     SPI2_MOSI, SPI2_SCK, SPI2_MISO,
-    TFT_CS, TFT_DC, TFT_RST, TFT_BL,
+    TFT_DC, TFT_RST, TFT_BL,
     SD_CS,
     SPI3_MISO, SPI3_SCK, SPI3_MOSI,
     CC1101_CS, CC1101_GDO0,
@@ -103,7 +103,7 @@ constexpr int8_t kDefaultActivePins[] = {
 
 constexpr int8_t kDefaultOutputAndBusPins[] = {
     SPI2_MOSI, SPI2_SCK, SPI2_MISO,
-    TFT_CS, TFT_DC, TFT_RST, TFT_BL,
+    TFT_DC, TFT_RST, TFT_BL,
     SD_CS,
     SPI3_MISO, SPI3_SCK, SPI3_MOSI,
     CC1101_CS, CC1101_GDO0,

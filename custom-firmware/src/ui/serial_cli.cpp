@@ -220,7 +220,7 @@ void SerialCli::update() {
                 if (out[0] != '\0') {
                     _io->print(out);
                 }
-                _io->print(F("sentinel> "));
+                _io->print(F("bobo> "));
                 _lineLen = 0;
                 _lineBuf[0] = '\0';
             }
@@ -302,6 +302,15 @@ bool SerialCli::processCommand(const char* line, char* outBuf, size_t outBufLen)
     if (equalsIgnoreCase(cmd, "mascot")) {
         return handleMascot(rest, outBuf, outBufLen);
     }
+    if (equalsIgnoreCase(cmd, "sleep")) {
+        return handleSleep(rest, outBuf, outBufLen);
+    }
+    if (equalsIgnoreCase(cmd, "brightness") || equalsIgnoreCase(cmd, "bright")) {
+        return handleBrightness(rest, outBuf, outBufLen);
+    }
+    if (equalsIgnoreCase(cmd, "rgb") || equalsIgnoreCase(cmd, "led")) {
+        return handleRgb(rest, outBuf, outBufLen);
+    }
 
     std::snprintf(outBuf, outBufLen, "Unknown command '%s'. Type 'help'.\n", cmd);
     return false;
@@ -310,9 +319,9 @@ bool SerialCli::processCommand(const char* line, char* outBuf, size_t outBufLen)
 bool SerialCli::handleHelp(char* outBuf, size_t outBufLen) const {
     size_t off = 0;
     appendFmt(outBuf, outBufLen, off,
-              "Sentinel-S3 Serial CLI Commands:\n"
+              "BOBO-S3 Serial CLI Commands:\n"
               "  help                    Show this command list\n"
-              "  status                  Show system, buses, WebUI, and Senti status\n"
+              "  status                  Show system, buses, WebUI, and BOBO status\n"
               "  modules                 List all modules (enabled/connected/status)\n"
               "  mod enable <id>         Enable module by ID\n"
               "  mod disable <id>        Disable module by ID\n"
@@ -323,9 +332,12 @@ bool SerialCli::handleHelp(char* outBuf, size_t outBufLen) const {
               "  save                    Persist configuration to NVS & LittleFS\n"
               "  reboot                  Restart ESP32-S3\n"
               "  webui on | off          Toggle Web UI (headless only when display absent)\n"
-              "  mascot list             List all 13 Senti scenarios\n"
-              "  mascot play <name>      Play Senti scenario\n"
-              "  mascot auto             Return Senti to automatic state mode\n");
+              "  sleep [sec|never|now|wake] Configure BOBO sleep timeout or state\n"
+              "  brightness [10..255]    Set display contrast/backlight\n"
+              "  rgb [on|off]            Enable/disable onboard RGB LED\n"
+              "  mascot list             List all 28 BOBO scenarios\n"
+              "  mascot play <name>      Play BOBO scenario\n"
+              "  mascot auto             Return BOBO to automatic state mode\n");
     return true;
 }
 
@@ -372,10 +384,12 @@ bool SerialCli::handleStatus(char* outBuf, size_t outBufLen) const {
                   static_cast<unsigned>(visCount),
                   static_cast<unsigned>(totalCount));
     }
-    appendFmt(outBuf, outBufLen, off, "Battery: %u%% (%umV%s)\n",
-              static_cast<unsigned>(_telemetry.batteryPct),
-              static_cast<unsigned>(_telemetry.batteryMv),
-              _telemetry.lowBattery ? ", LOW" : "");
+    const uint16_t sleepSec = (_config != nullptr) ? _config->sleepTimeoutSec() : _telemetry.sleepTimeoutSec;
+    const uint8_t dispBright = (_config != nullptr) ? _config->displayBrightness() : 255;
+    const bool rgbOn = (_config != nullptr) ? _config->rgbLedEnabled() : true;
+    appendFmt(outBuf, outBufLen, off, "Sleep: %s (%us timeout) | Bright: %u/255 | RGB: %s\n",
+              (_mascot != nullptr && _mascot->isSleeping()) ? "SLEEPING" : "AWAKE",
+              static_cast<unsigned>(sleepSec), static_cast<unsigned>(dispBright), rgbOn ? "ON" : "OFF");
     return true;
 }
 
@@ -611,7 +625,7 @@ bool SerialCli::handleMascot(const char* args, char* outBuf, size_t outBufLen) {
     if (equalsIgnoreCase(sub, "list")) {
         size_t off = 0;
         const size_t n = MascotAnimator::scenarioCount();
-        appendFmt(outBuf, outBufLen, off, "Senti Mascot Scenarios (%u):\n", static_cast<unsigned>(n));
+        appendFmt(outBuf, outBufLen, off, "BOBO Mascot Scenarios (%u):\n", static_cast<unsigned>(n));
         for (size_t i = 0; i < n; ++i) {
             const MascotScenarioMeta& m = MascotAnimator::scenarioMeta(i);
             appendFmt(outBuf, outBufLen, off, "  %2u. %-14s (%uf @%ufps %s) -> %s\n",
@@ -636,7 +650,7 @@ bool SerialCli::handleMascot(const char* args, char* outBuf, size_t outBufLen) {
         _mascot->setScenario(sc);
         const char* statusTxt = _mascot->statusLine();
         unlockState();
-        std::snprintf(outBuf, outBufLen, "[OK] Playing Senti scenario '%s' (%s)\n",
+        std::snprintf(outBuf, outBufLen, "[OK] Playing BOBO scenario '%s' (%s)\n",
                       MascotAnimator::scenarioMeta(sc).name, statusTxt);
         return true;
     }
@@ -646,13 +660,148 @@ bool SerialCli::handleMascot(const char* args, char* outBuf, size_t outBufLen) {
             return false;
         }
         const bool webOn = (_webUi != nullptr) && _webUi->isActive();
-        _mascot->setSystemState(_telemetry.lowBattery, webOn);
+        _mascot->setMenuPreview(false);
+        _mascot->setSleeping(false);
+        _mascot->setSystemState(false, webOn);
         const char* statusTxt = _mascot->statusLine();
         unlockState();
-        std::snprintf(outBuf, outBufLen, "[OK] Senti returned to auto mode (%s)\n", statusTxt);
+        std::snprintf(outBuf, outBufLen, "[OK] BOBO returned to auto mode (%s)\n", statusTxt);
         return true;
     }
 
     std::snprintf(outBuf, outBufLen, "Usage: mascot list | mascot play <name> | mascot auto\n");
     return false;
+}
+
+bool SerialCli::handleSleep(const char* args, char* outBuf, size_t outBufLen) {
+    if (_config == nullptr || _mascot == nullptr) {
+        return false;
+    }
+    char arg[24] = {};
+    nextToken(args, arg, sizeof(arg));
+
+    if (arg[0] == '\0') {
+        const uint16_t sec = _config->sleepTimeoutSec();
+        std::snprintf(outBuf, outBufLen, "Sleep timeout: %us (%s) | State: %s\n",
+                      static_cast<unsigned>(sec),
+                      sec == 0 ? "NEVER" : "ACTIVE",
+                      _mascot->isSleeping() ? "SLEEPING" : "AWAKE");
+        return true;
+    }
+    if (equalsIgnoreCase(arg, "now")) {
+        if (!lockState()) {
+            return false;
+        }
+        _mascot->setMenuPreview(false);
+        _mascot->setSleeping(true);
+        unlockState();
+        std::snprintf(outBuf, outBufLen, "[OK] BOBO is now SLEEPING.\n");
+        return true;
+    }
+    if (equalsIgnoreCase(arg, "wake") || equalsIgnoreCase(arg, "awake")) {
+        if (!lockState()) {
+            return false;
+        }
+        _mascot->setSleeping(false);
+        unlockState();
+        std::snprintf(outBuf, outBufLen, "[OK] BOBO awakened to IDLE_CHILL.\n");
+        return true;
+    }
+
+    uint16_t secVal = 0;
+    if (equalsIgnoreCase(arg, "never") || equalsIgnoreCase(arg, "off")) {
+        secVal = 0;
+    } else {
+        char* endPtr = nullptr;
+        const long parsed = std::strtol(arg, &endPtr, 10);
+        if (endPtr == arg || *skipSpaces(endPtr) != '\0' || parsed < 0 ||
+            parsed > static_cast<long>(SentinelConfig::MAX_SLEEP_TIMEOUT_SEC)) {
+            std::snprintf(outBuf, outBufLen,
+                          "Usage: sleep | sleep <0..%u|never|now|wake>\n",
+                          static_cast<unsigned>(SentinelConfig::MAX_SLEEP_TIMEOUT_SEC));
+            return false;
+        }
+        secVal = static_cast<uint16_t>(parsed);
+    }
+
+    if (!lockState()) {
+        return false;
+    }
+    const bool ok = _config->setSleepTimeoutSec(secVal) && _config->save();
+    if (secVal == 0) {
+        _mascot->setSleeping(false);
+    }
+    unlockState();
+    if (!ok) {
+        std::snprintf(outBuf, outBufLen, "[ERR] Failed saving sleep timeout.\n");
+        return false;
+    }
+    std::snprintf(outBuf, outBufLen, "[OK] Sleep timeout saved: %us (%s).\n",
+                  static_cast<unsigned>(secVal), secVal == 0 ? "NEVER" : "AUTO");
+    return true;
+}
+
+bool SerialCli::handleBrightness(const char* args, char* outBuf, size_t outBufLen) {
+    if (_config == nullptr) {
+        return false;
+    }
+    char arg[24] = {};
+    nextToken(args, arg, sizeof(arg));
+    if (arg[0] == '\0') {
+        const uint8_t b = _config->displayBrightness();
+        std::snprintf(outBuf, outBufLen, "Display brightness: %u/255 (%u%%)\n",
+                      static_cast<unsigned>(b), static_cast<unsigned>((b * 100U) / 255U));
+        return true;
+    }
+    char* endPtr = nullptr;
+    const long parsed = std::strtol(arg, &endPtr, 10);
+    if (endPtr == arg || *skipSpaces(endPtr) != '\0' ||
+        parsed < static_cast<long>(SentinelConfig::MIN_DISPLAY_BRIGHTNESS) || parsed > 255L) {
+        std::snprintf(outBuf, outBufLen, "Usage: brightness | brightness <%u..255>\n",
+                      static_cast<unsigned>(SentinelConfig::MIN_DISPLAY_BRIGHTNESS));
+        return false;
+    }
+    if (!lockState()) {
+        return false;
+    }
+    const bool ok = _config->setDisplayBrightness(static_cast<uint8_t>(parsed)) && _config->save();
+    unlockState();
+    if (!ok) {
+        std::snprintf(outBuf, outBufLen, "[ERR] Failed saving display brightness.\n");
+        return false;
+    }
+    std::snprintf(outBuf, outBufLen, "[OK] Display brightness saved: %ld/255.\n", parsed);
+    return true;
+}
+
+bool SerialCli::handleRgb(const char* args, char* outBuf, size_t outBufLen) {
+    if (_config == nullptr) {
+        return false;
+    }
+    char arg[16] = {};
+    nextToken(args, arg, sizeof(arg));
+    if (arg[0] == '\0') {
+        std::snprintf(outBuf, outBufLen, "RGB LED: %s\n", _config->rgbLedEnabled() ? "ON" : "OFF");
+        return true;
+    }
+    bool en = true;
+    if (equalsIgnoreCase(arg, "on") || equalsIgnoreCase(arg, "1") || equalsIgnoreCase(arg, "true")) {
+        en = true;
+    } else if (equalsIgnoreCase(arg, "off") || equalsIgnoreCase(arg, "0") || equalsIgnoreCase(arg, "false")) {
+        en = false;
+    } else {
+        std::snprintf(outBuf, outBufLen, "Usage: rgb | rgb <on|off>\n");
+        return false;
+    }
+    if (!lockState()) {
+        return false;
+    }
+    const bool ok = _config->setRgbLedEnabled(en) && _config->save();
+    unlockState();
+    if (!ok) {
+        std::snprintf(outBuf, outBufLen, "[ERR] Failed saving RGB LED state.\n");
+        return false;
+    }
+    std::snprintf(outBuf, outBufLen, "[OK] RGB LED saved: %s.\n", en ? "ON" : "OFF");
+    return true;
 }

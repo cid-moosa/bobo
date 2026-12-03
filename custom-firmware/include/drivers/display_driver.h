@@ -67,8 +67,11 @@ class DisplayDriver {
     void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, bool fill = false);
     void drawHLine(int16_t x, int16_t y, int16_t w);
     void drawXbm(int16_t x, int16_t y, int16_t w, int16_t h, const uint8_t* progmemXbm, uint16_t color = 0xFFFF);
+    void drawXbmScaled(int16_t dstX, int16_t dstY, int16_t dstW, int16_t dstH,
+                       int16_t srcW, int16_t srcH, const uint8_t* progmemXbm, uint16_t color = 0xFFFF);
     void sendBuffer();
     void setBacklight(uint8_t level);
+    uint8_t backlight() const { return _backlight; }
 
   private:
     bool initOled(const PinConfig& pins);

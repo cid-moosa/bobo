@@ -23,10 +23,17 @@ class MascotAnimator {
 
     void setScenario(MascotScenario sc);
     void setScenario(MascotScenario sc, bool oneShot);
+    void playTransitionThenLoop(MascotScenario transientSc, MascotScenario loopSc);
+    void setMenuPreview(bool active, MascotScenario loopSc = MascotScenario::IDLE_CHILL);
+    bool isMenuPreview() const;
+
     bool triggerFromModule(const char* modId, bool active);
-    void setSystemState(bool lowBat, bool webUiActive);
+    void setSystemState(bool sleeping, bool webUiActive);
+    void setSleeping(bool sleeping);
+    void setWebUiActive(bool webUiActive);
 
     MascotScenario currentScenario() const;
+    MascotScenario nextScenario() const;
     const uint8_t* currentFrameBitmap() const;
     uint8_t currentFrameIndex() const;
     uint16_t width() const;
@@ -34,6 +41,7 @@ class MascotAnimator {
     const char* statusLine() const;
 
     bool isOneShot() const;
+    bool isSleeping() const;
     bool isLowBattery() const;
     bool isWebUiActive() const;
     bool hasActiveModule() const;
@@ -55,6 +63,7 @@ class MascotAnimator {
     MascotScenario _current = MascotScenario::BOOT_SPLASH;
     MascotScenario _activeModule = MascotScenario::IDLE_CHILL;
     MascotScenario _manualScenario = MascotScenario::IDLE_CHILL;
+    MascotScenario _menuPreviewScenario = MascotScenario::IDLE_CHILL;
 
     uint32_t _lastFrameMs = 0;
     uint32_t _lastNowMs = 0;
@@ -62,9 +71,10 @@ class MascotAnimator {
 
     bool _initialized = false;
     bool _oneShot = true;
-    bool _lowBat = false;
+    bool _sleeping = false;
     bool _webUiActive = false;
     bool _hasActiveModule = false;
     bool _hasManualScenario = false;
+    bool _menuPreviewActive = false;
     bool _dirty = true;
 };
